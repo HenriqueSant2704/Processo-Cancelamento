@@ -27,6 +27,9 @@ function criarSessaoWeb({ origem, usuario, senha, buscar = fetch, tempoLimiteMs 
     cookies.clear();
     const pagina = await buscar(`${origem}/accounts/login/`, { redirect: 'manual', signal: AbortSignal.timeout(tempoLimiteMs) });
     lerCookies(pagina, cookies);
+    // Desde dez/2026 o SGP pode ter verificação anti-robô (ALTCHA) no login: aí o usuário da integração não entra.
+    const paginaHtml = typeof pagina.text === 'function' ? await pagina.text().catch(() => '') : '';
+    const temCaptcha = /altcha|captcha/i.test(paginaHtml);
     const csrf = cookies.get('csrftoken');
     if (!csrf) throw new ErroSgp('Não consegui iniciar o login no SGP (sem token de segurança).');
     const r = await buscar(`${origem}/accounts/login/`, {
@@ -37,7 +40,10 @@ function criarSessaoWeb({ origem, usuario, senha, buscar = fetch, tempoLimiteMs 
       signal: AbortSignal.timeout(tempoLimiteMs),
     });
     lerCookies(r, cookies);
-    if (!cookies.get('sessionid') || r.status === 200) throw new ErroSgp('O SGP recusou o login do usuário da integração. Confira usuário e senha.');
+    if (!cookies.get('sessionid') || r.status === 200) {
+      if (temCaptcha) throw new ErroSgp('O SGP passou a pedir a verificação anti-robô (captcha) no login, e o usuário da integração não consegue entrar. É preciso pedir ao suporte do SGP para liberar o usuário da integração (ou o IP do servidor).');
+      throw new ErroSgp('O SGP recusou o login do usuário da integração. Confira usuário e senha.');
+    }
     logado = true;
   }
 

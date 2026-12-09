@@ -121,3 +121,24 @@ create index if not exists anexos_processo on anexos (processo_id);
 
 -- Aviso enviado e esperando o retorno do cliente: { enviadoEm, enviadoPor, proximaChecagem, checagens: [{ em, por, resultado, texto }] }.
 alter table tarefas add column if not exists retorno jsonb;
+
+-- Fila de comentários para as ocorrências do SGP (09/12/2026): todo comentário fica guardado antes de sair.
+-- enviado_em vazio = ainda não chegou ao SGP (o sistema tenta de novo sozinho).
+create table if not exists comentarios_sgp (
+  id          serial primary key,
+  processo_id text not null,
+  numero      text not null,
+  html        text,
+  texto       text,
+  marcar      jsonb,
+  criado_em   timestamptz not null default now(),
+  enviado_em  timestamptz,
+  tentativas  integer not null default 0,
+  ultimo_erro text
+);
+create index if not exists comentarios_sgp_pendentes on comentarios_sgp (id) where enviado_em is null;
+
+-- Arquivos: descrição usada no SGP e último erro do envio (para reenviar depois).
+alter table anexos add column if not exists descricao_sgp text;
+alter table anexos add column if not exists erro_sgp text;
+alter table anexos add column if not exists tentativas_sgp integer not null default 0;

@@ -140,6 +140,40 @@
     desenharTopo();
     desenharHoje();
     desenharSino();
+    desenharAvisoSgp();
+  }
+
+  // ---------- Aviso: envio ao SGP falhando ----------
+  // Os comentários e arquivos ficam guardados e o sistema tenta de novo sozinho; o aviso só explica.
+  function desenharAvisoSgp() {
+    const e = estado.painel.envioSgp;
+    const caixa = $('#aviso-sgp');
+    const pend = e ? (e.pendentes.comentarios || 0) + (e.pendentes.arquivos || 0) : 0;
+    if (!e || e.ok !== false || !pend) { caixa.hidden = true; return; }
+    const partes = [];
+    if (e.pendentes.comentarios) partes.push(plural(e.pendentes.comentarios, 'comentário', 'comentários'));
+    if (e.pendentes.arquivos) partes.push(plural(e.pendentes.arquivos, 'arquivo', 'arquivos'));
+    caixa.hidden = false;
+    caixa.replaceChildren(
+      ico('alerta'),
+      el('div', { class: 'aviso-sgp-texto' },
+        el('strong', {}, `O SGP não está recebendo o que o sistema envia. ${partes.join(' e ')} ${pend === 1 ? 'está guardado' : 'estão guardados'} esperando.`),
+        el('span', {}, `Nada foi perdido: o sistema tenta de novo sozinho a cada 10 minutos. Motivo: ${e.erro || 'erro no SGP'}`)),
+      el('button', { class: 'botao pequeno', type: 'button', onclick: (ev) => tentarSgpAgora(ev.currentTarget) }, 'Tentar agora'));
+  }
+  async function tentarSgpAgora(botao) {
+    botao.disabled = true;
+    botao.textContent = 'Enviando...';
+    try {
+      const r = await api('/api/sgp/reenviar', { method: 'POST', body: '{}' });
+      avisar(r.ok === false ? 'O SGP ainda não aceitou. O sistema continua tentando sozinho.' : 'Tudo enviado ao SGP.', r.ok === false ? 'erro' : '');
+      estado.painel.envioSgp = r;
+      desenharAvisoSgp();
+    } catch (erro) {
+      avisar(erro.message, 'erro');
+      botao.disabled = false;
+      botao.textContent = 'Tentar agora';
+    }
   }
 
   // ---------- Sino: respostas do Lucas ----------

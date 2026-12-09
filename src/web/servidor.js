@@ -98,6 +98,42 @@ async function iniciarServidor({ arquivoDados, modoDemo = false } = {}) {
     console.log('Print dos avisos anexado nas ocorrências do SGP: LIGADO.');
   }
 
+  // Fila de envios ao SGP: comentários e arquivos ficam guardados no banco e o sistema tenta de novo
+  // sozinho a cada 10 minutos (e logo depois de cada ação na tela) até o SGP aceitar.
+  const { criarEnviosSgp } = require('../processos/enviosSgp');
+  const enviosSgp = criarEnviosSgp({ repositorio: armazenamento.repositorio, comentar: comentarOcorrenciaSgp, anexar: anexarOcorrenciaSgp });
+  if (enviosSgp.guarda && (comentarOcorrenciaSgp || anexarOcorrenciaSgp)) {
+    setTimeout(() => enviosSgp.processar(), 30 * 1000).unref();
+    setInterval(() => enviosSgp.processar(), 10 * 60 * 1000).unref();
+    console.log('Envios ao SGP guardados no banco: o que falhar é reenviado sozinho a cada 10 minutos.');
+  }
+  // Registros de tentativas que se perderam antes da fila existir (SGP recusou o login desde ~27/11/2026):
+  // confere uma vez ao iniciar e põe na fila só o que não está em nenhuma ocorrência do contrato.
+  const recuperarDesde = (process.env.SGP_RECUPERAR_REGISTROS_DESDE || '2026-11-19').trim();
+  if (enviosSgp.guarda && comentarOcorrenciaSgp && /^\d{4}-\d{2}-\d{2}$/.test(recuperarDesde)) {
+    setTimeout(async () => {
+      try {
+        const { recuperarRegistrosPerdidos } = require('../processos/enviosSgp');
+        const { htmlComentario, textoComentario } = require('../processos/comentarios');
+        const r = await recuperarRegistrosPerdidos({
+          processos: await armazenamento.repositorio.listar(),
+          repositorio: armazenamento.repositorio,
+          comentariosPorContrato: await criarSgp(hojeISO()).ocorrenciasComComentarios(),
+          desde: recuperarDesde,
+          htmlRegistro: (processo, t) => {
+            const evento = { tipo: 'registro', titulo: `Registro: ${t.descricao}`, texto: t.observacao, por: t.concluidaPor || 'sistema', data: String(t.concluidaEm).slice(0, 10) };
+            const contexto = { processo, hoje: hojeISO() };
+            return { html: htmlComentario(evento, contexto), texto: textoComentario(evento, contexto) };
+          },
+          enfileirar: (dados) => enviosSgp.comentario(dados),
+        });
+        if (r.length) console.log(`Registros de tentativas que não tinham chegado ao SGP, colocados na fila: ${r.length} (${r.map((x) => x.tarefaId).join(', ')}).`);
+      } catch (erro) {
+        console.error(`Recuperação dos registros perdidos falhou (tenta de novo no próximo início): ${erro.message}`);
+      }
+    }, 90 * 1000).unref();
+  }
+
   // Avisos pendentes na ocorrência (ex.: marcar quem abre a OS de retirada). Só com comentários ligados.
   // Desligado por padrão: o sistema não marca ninguém sozinho (SGP_AVISOS_AUTOMATICOS=sim religa).
   async function avisosPendentes(dia) {
@@ -176,6 +212,7 @@ async function iniciarServidor({ arquivoDados, modoDemo = false } = {}) {
     exigirAutorizacao,
     statusOcorrenciaSgp,
     anexarOcorrenciaSgp,
+    enviosSgp,
     printObrigatorio: config.printObrigatorio,
     lerAutorizacoes: lerLucas ? lerAutorizacoes : null,
     statusLeituraLucas: lerLucas ? () => ({ ...leituraLucas }) : null,

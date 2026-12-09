@@ -1,4 +1,5 @@
 // Processos guardados no Postgres (Neon). Mesmos métodos do RepositorioJson.
+const { MAX_TENTATIVAS } = require('./enviosSgp');
 const { ErroConflito } = require('./repositorio');
 
 const COLUNAS_PROCESSO = `
@@ -135,10 +136,10 @@ class RepositorioPostgres {
   }
 
   // Prints dos avisos. dados: Buffer da imagem.
-  async salvarAnexo({ processoId, tarefaId, nome, tipo, dados, em, por }) {
+  async salvarAnexo({ processoId, tarefaId, nome, tipo, dados, em, por, descricao }) {
     const { rows } = await this.banco.query(
-      'insert into anexos (processo_id, tarefa_id, nome, tipo, tamanho, dados, criado_em, criado_por) values ($1, $2, $3, $4, $5, $6, $7, $8) returning id',
-      [String(processoId), tarefaId || null, nome, tipo, dados.length, dados, em, por || null],
+      'insert into anexos (processo_id, tarefa_id, nome, tipo, tamanho, dados, criado_em, criado_por, descricao_sgp) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id',
+      [String(processoId), tarefaId || null, nome, tipo, dados.length, dados, em, por || null, descricao ? String(descricao).slice(0, 200) : null],
     );
     return String(rows[0].id);
   }
@@ -157,7 +158,61 @@ class RepositorioPostgres {
   }
 
   async marcarAnexoEnviado(id, em) {
-    await this.banco.query('update anexos set enviado_sgp_em = $2 where id = $1', [Number(id), em]);
+    await this.banco.query('update anexos set enviado_sgp_em = $2, erro_sgp = null where id = $1', [Number(id), em]);
+  }
+
+  // ---- Fila de envios ao SGP (ver processos/enviosSgp.js) ----
+  async salvarComentarioSgp({ processoId, numero, html, texto, marcar, em }) {
+    const { rows } = await this.banco.query(
+      'insert into comentarios_sgp (processo_id, numero, html, texto, marcar, criado_em) values ($1, $2, $3, $4, $5, $6) returning id::text as id',
+      [String(processoId), String(numero), html || null, texto || null, JSON.stringify(marcar || []), em || new Date().toISOString()],
+    );
+    return rows[0].id;
+  }
+
+  async comentariosSgpPendentes(limite = 40) {
+    const { rows } = await this.banco.query(
+      `select id::text as id, processo_id, numero, html, texto, marcar, tentativas from comentarios_sgp
+        where enviado_em is null and tentativas < $1 order by id limit $2`, [MAX_TENTATIVAS, limite]);
+    return rows.map((r) => ({ id: r.id, processoId: r.processo_id, numero: r.numero, html: r.html, texto: r.texto, marcar: r.marcar || [], tentativas: r.tentativas }));
+  }
+
+  async marcarComentarioSgp(id, { enviadoEm = null, erro = null, contaTentativa = false }) {
+    if (enviadoEm) await this.banco.query('update comentarios_sgp set enviado_em = $2, ultimo_erro = null where id = $1', [Number(id), enviadoEm]);
+    else await this.banco.query('update comentarios_sgp set ultimo_erro = $2, tentativas = tentativas + $3 where id = $1', [Number(id), String(erro || '').slice(0, 500), contaTentativa ? 1 : 0]);
+  }
+
+  // Arquivos ainda não anexados na ocorrência (só de processos ligados a uma ocorrência).
+  async anexosSgpPendentes(limite = 40) {
+    const { rows } = await this.banco.query(
+      `select a.id::text as id, a.processo_id, p.ocorrencia_numero as numero, a.nome, a.tipo, a.dados, a.descricao_sgp, t.descricao as tarefa
+         from anexos a
+         join processos p on p.id::text = a.processo_id
+         left join tarefas t on t.id = a.tarefa_id
+        where a.enviado_sgp_em is null and p.ocorrencia_numero is not null and a.tentativas_sgp < $1
+        order by a.id limit $2`, [MAX_TENTATIVAS, limite]);
+    return rows.map((r) => ({
+      id: r.id, processoId: r.processo_id, numero: r.numero, nome: r.nome, tipo: r.tipo, dados: Buffer.from(r.dados),
+      descricao: r.descricao_sgp || `${r.tipo === 'application/pdf' ? 'Arquivo' : 'Print'}${r.tarefa ? `: ${r.tarefa}` : ''}`,
+    }));
+  }
+
+  async marcarAnexoErro(id, erro, contaTentativa = false) {
+    await this.banco.query('update anexos set erro_sgp = $2, tentativas_sgp = tentativas_sgp + $3 where id = $1', [Number(id), String(erro || '').slice(0, 500), contaTentativa ? 1 : 0]);
+  }
+
+  async contarPendentesSgp({ comentarios = true, arquivos = true } = {}) {
+    const { rows } = await this.banco.query(
+      `select (select count(*) from comentarios_sgp where enviado_em is null and tentativas < $1)::int as comentarios,
+              (select count(*) from anexos a join processos p on p.id::text = a.processo_id
+                where a.enviado_sgp_em is null and p.ocorrencia_numero is not null and a.tentativas_sgp < $1)::int as arquivos`, [MAX_TENTATIVAS]);
+    return { comentarios: comentarios ? rows[0].comentarios : 0, arquivos: arquivos ? rows[0].arquivos : 0 };
+  }
+
+  // Comentários já guardados de um processo (para não repetir na recuperação dos registros perdidos).
+  async comentariosSgpDoProcesso(processoId) {
+    const { rows } = await this.banco.query('select id::text as id, texto, enviado_em from comentarios_sgp where processo_id = $1 order by id', [String(processoId)]);
+    return rows.map((r) => ({ id: r.id, texto: r.texto, enviado: Boolean(r.enviado_em) }));
   }
 
   // Atualiza só o valor em aberto (vem do SGP a cada sincronização).

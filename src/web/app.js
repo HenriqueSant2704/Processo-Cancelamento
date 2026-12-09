@@ -19,6 +19,7 @@ const lerArquivos = (corpo) => {
   return lista.map(lerPrint);
 };
 const { marcarEnviado, registrarChecagem } = require('../processos/retorno');
+const { criarEnviosSgp } = require('../processos/enviosSgp');
 const { modelosDoProcesso } = require('../processos/mensagens');
 
 const PUBLICO = path.join(__dirname, 'publico');
@@ -149,17 +150,16 @@ function criarApp(opcoes) {
     const anexos = typeof repositorio.listarAnexos === 'function' ? await repositorio.listarAnexos(processo.id) : [];
     return { ...visao.detalheProcesso(processo, dia, cronograma), dadosCliente: dados, anexos, modelos: modelosDoProcesso(processo, { cronograma, hoje: dia }) };
   };
-  // Print do aviso na ocorrência do SGP (melhor esforço, na mesma fila dos comentários).
-  const enviarPrint = (processo, anexoId, print, descricao) => {
+  // Envios ao SGP (comentários e arquivos): ficam guardados no banco e saem por uma fila que tenta
+  // de novo sozinha se o SGP recusar. Não atrasam nem quebram a ação na tela.
+  const envios = opcoes.enviosSgp || criarEnviosSgp({ repositorio, comentar: comentarOcorrenciaSgp, anexar: anexarOcorrenciaSgp });
+  // Arquivo já guardado (salvarAnexo): só dispara a fila.
+  const enviarPrint = (processo) => {
     if (!anexarOcorrenciaSgp || !processo.ocorrencia || !processo.ocorrencia.numero) return;
-    const numero = processo.ocorrencia.numero;
-    fila = fila.then(() => anexarOcorrenciaSgp({ numero, nome: print.nome, tipo: print.tipo, dados: print.dados, descricao }))
-      .then(() => repositorio.marcarAnexoEnviado(anexoId, hojeISO()))
-      .catch((erro) => console.error(`Print na ocorrência ${numero} falhou: ${erro.message}`));
+    envios.processar();
   };
-  // Comentário automático na ocorrência do contrato (melhor esforço: não atrasa nem quebra a ação na tela).
+  // Comentário automático na ocorrência do contrato.
   // Os comentários de um mesmo processo saem em ordem (fim de etapa antes do início da próxima).
-  let fila = Promise.resolve();
   const comentar = (processo, evento) => {
     // Depois de qualquer ação, confere avisos pendentes (ex.: OS de retirada que acabou de ficar para hoje).
     if (typeof opcoes.aposAcao === 'function') Promise.resolve().then(opcoes.aposAcao).catch(() => {});
@@ -168,9 +168,14 @@ function criarApp(opcoes) {
     const contexto = { processo, hoje: hoje(), nomeDestinatario: nomeDe(marcar[0]) };
     const html = htmlComentario(evento, contexto);
     const texto = textoComentario(evento, contexto);
-    const numero = processo.ocorrencia.numero;
-    fila = fila.then(() => comentarOcorrenciaSgp({ numero, html, texto, marcar }))
-      .catch((erro) => console.error(`Comentário na ocorrência ${numero} falhou: ${erro.message}`));
+    envios.comentario({ processoId: processo.id, numero: processo.ocorrencia.numero, html, texto, marcar })
+      .catch((erro) => console.error(`Comentário na ocorrência ${processo.ocorrencia.numero} não foi guardado: ${erro.message}`));
+  };
+  // Situação da fila de envios ao SGP, para o aviso na tela (null = nada a mostrar).
+  const statusEnvios = () => {
+    if (!comentarOcorrenciaSgp && !anexarOcorrenciaSgp) return null;
+    const e = envios.status();
+    return { ok: e.ok, erro: e.erro, em: e.em, ultimoSucesso: e.ultimoSucesso, emAndamento: e.emAndamento, pendentes: e.pendentes };
   };
   // Mudou de etapa: avisa o supervisor (fim da etapa) e a responsável (início da próxima).
   // mensagem: texto próprio que a pessoa escreveu para o supervisor (substitui o automático).
@@ -323,7 +328,13 @@ function criarApp(opcoes) {
       if (req.method === 'GET' && url.pathname === '/api/painel') {
         const quem = usuario ? usuario.nome : (url.searchParams.get('para') || '').trim().slice(0, 80);
         const leitura = typeof opcoes.statusLeituraLucas === 'function' ? opcoes.statusLeituraLucas() : null;
-        return responderJson(res, 200, { ...visao.painel(await repositorio.listar(), hoje, cronograma, quem), leituraLucas: leitura, modoDemo, hojeReal: hojeISO() });
+        return responderJson(res, 200, { ...visao.painel(await repositorio.listar(), hoje, cronograma, quem), leituraLucas: leitura, envioSgp: statusEnvios(), modoDemo, hojeReal: hojeISO() });
+      }
+      // "Tentar de novo": reenvia já o que está guardado esperando o SGP.
+      if (req.method === 'POST' && url.pathname === '/api/sgp/reenviar') {
+        await lerCorpo(req);
+        await envios.processar();
+        return responderJson(res, 200, statusEnvios());
       }
       // "Verificar agora": lê já as respostas do Lucas nas ocorrências (sem esperar a próxima leitura automática).
       if (req.method === 'POST' && url.pathname === '/api/lucas/ler') {
@@ -468,12 +479,12 @@ function criarApp(opcoes) {
             const tarefa = registrarChecagem(processo, m[1], { por, agora: momento, data: hoje, resultado: corpo.resultado, texto: corpo.texto }, cronograma);
             await repositorio.salvarProcesso(processo);
             for (const prova of typeof repositorio.salvarAnexo === 'function' ? provas : []) {
-              const anexoId = await repositorio.salvarAnexo({ processoId: processo.id, tarefaId: tarefa.id, ...prova, em: hoje, por });
-              enviarPrint(processo, anexoId, prova, `Prova do retorno: ${tarefa.descricao}`);
+              await repositorio.salvarAnexo({ processoId: processo.id, tarefaId: tarefa.id, ...prova, em: hoje, por, descricao: `Prova do retorno: ${tarefa.descricao}` });
             }
             if (corpo.resultado === 'retorno') {
               comentar(processo, { tipo: 'registro', titulo: `Retorno do cliente: ${tarefa.descricao}`, texto: tarefa.retorno.checagens.at(-1).texto, por, data: hoje, marcar: marcadosDe(corpo) });
             }
+            if (provas.length) enviarPrint(processo);
             return responderJson(res, 200, await detalhe(processo, hoje));
           }
           await repositorio.salvarProcesso(processo);
@@ -539,9 +550,9 @@ function criarApp(opcoes) {
               : eventoTarefa);
           }
           for (const arq of typeof repositorio.salvarAnexo === 'function' ? arquivos : []) {
-            const anexoId = await repositorio.salvarAnexo({ processoId: processo.id, tarefaId: tarefa.id, ...arq, em: hoje, por: tarefa.concluidaPor });
-            enviarPrint(processo, anexoId, arq, `${arq.tipo === 'application/pdf' ? 'Arquivo' : 'Print'}: ${tarefa.descricao}`);
+            await repositorio.salvarAnexo({ processoId: processo.id, tarefaId: tarefa.id, ...arq, em: hoje, por: tarefa.concluidaPor, descricao: `${arq.tipo === 'application/pdf' ? 'Arquivo' : 'Print'}: ${tarefa.descricao}` });
           }
+          if (arquivos.length) enviarPrint(processo);
           return responderJson(res, 200, await detalhe(processo, hoje));
         } catch (erro) {
           if (erro instanceof ErroConflito) throw new ErroHttp(409, erro.message);

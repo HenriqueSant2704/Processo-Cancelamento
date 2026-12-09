@@ -7,6 +7,7 @@
 //          processoAtivoDoCliente(clienteId), proximoId(), salvarProcesso(processo),
 //          registrarSuspensos(contratoIds, hoje, diasPrimeiraVez)
 const fs = require('node:fs');
+const { MAX_TENTATIVAS } = require('./enviosSgp');
 const path = require('node:path');
 
 class ErroConflito extends Error {}
@@ -70,16 +71,17 @@ class RepositorioJson {
   }
 
   // Prints dos avisos (no arquivo local ficam em base64).
-  async salvarAnexo({ processoId, tarefaId, nome, tipo, dados, em, por }) {
+  async salvarAnexo({ processoId, tarefaId, nome, tipo, dados, em, por, descricao }) {
     this.dados.anexos = this.dados.anexos || [];
     const id = String(this.dados.anexos.length + 1);
-    this.dados.anexos.push({ id, processoId: String(processoId), tarefaId: tarefaId || null, nome, tipo, tamanho: dados.length, base64: dados.toString('base64'), em, por: por || null, enviadoSgpEm: null });
+    this.dados.anexos.push({ id, processoId: String(processoId), tarefaId: tarefaId || null, nome, tipo, tamanho: dados.length, base64: dados.toString('base64'), em, por: por || null, enviadoSgpEm: null, descricaoSgp: descricao || null, tentativasSgp: 0 });
     this.gravarArquivo();
     return id;
   }
 
   async listarAnexos(processoId) {
-    return (this.dados.anexos || []).filter((a) => a.processoId === String(processoId)).map(({ base64, ...resto }) => resto);
+    return (this.dados.anexos || []).filter((a) => a.processoId === String(processoId))
+      .map(({ id, tarefaId, nome, tipo, tamanho, em, por, enviadoSgpEm }) => ({ id, tarefaId, nome, tipo, tamanho, em, por, enviadoSgpEm }));
   }
 
   async obterAnexo(id) {
@@ -89,7 +91,57 @@ class RepositorioJson {
 
   async marcarAnexoEnviado(id, em) {
     const a = (this.dados.anexos || []).find((x) => x.id === String(id));
-    if (a) { a.enviadoSgpEm = em; this.gravarArquivo(); }
+    if (a) { a.enviadoSgpEm = em; a.erroSgp = null; this.gravarArquivo(); }
+  }
+
+  // ---- Fila de envios ao SGP (ver processos/enviosSgp.js) ----
+  async salvarComentarioSgp({ processoId, numero, html, texto, marcar, em }) {
+    this.dados.comentariosSgp = this.dados.comentariosSgp || [];
+    const id = String(this.dados.comentariosSgp.length + 1);
+    this.dados.comentariosSgp.push({ id, processoId: String(processoId), numero: String(numero), html, texto, marcar: marcar || [], em, enviadoEm: null, tentativas: 0, erro: null });
+    this.gravarArquivo();
+    return id;
+  }
+
+  async comentariosSgpPendentes(limite = 40) {
+    return (this.dados.comentariosSgp || []).filter((c) => !c.enviadoEm && c.tentativas < MAX_TENTATIVAS).slice(0, limite).map((c) => ({ ...c }));
+  }
+
+  async marcarComentarioSgp(id, { enviadoEm = null, erro = null, contaTentativa = false }) {
+    const c = (this.dados.comentariosSgp || []).find((x) => x.id === String(id));
+    if (!c) return;
+    if (enviadoEm) { c.enviadoEm = enviadoEm; c.erro = null; } else { c.erro = erro; if (contaTentativa) c.tentativas += 1; }
+    this.gravarArquivo();
+  }
+
+  async anexosSgpPendentes(limite = 40) {
+    const lista = [];
+    for (const a of this.dados.anexos || []) {
+      if (a.enviadoSgpEm || (a.tentativasSgp || 0) >= MAX_TENTATIVAS) continue;
+      const p = await this.obter(a.processoId);
+      if (!p || !p.ocorrencia || !p.ocorrencia.numero) continue;
+      const t = p.tarefas.find((x) => x.id === a.tarefaId);
+      lista.push({ id: a.id, processoId: a.processoId, numero: p.ocorrencia.numero, nome: a.nome, tipo: a.tipo, dados: Buffer.from(a.base64, 'base64'),
+        descricao: a.descricaoSgp || `${a.tipo === 'application/pdf' ? 'Arquivo' : 'Print'}${t ? `: ${t.descricao}` : ''}` });
+      if (lista.length >= limite) break;
+    }
+    return lista;
+  }
+
+  async marcarAnexoErro(id, erro, contaTentativa = false) {
+    const a = (this.dados.anexos || []).find((x) => x.id === String(id));
+    if (a) { a.erroSgp = erro; if (contaTentativa) a.tentativasSgp = (a.tentativasSgp || 0) + 1; this.gravarArquivo(); }
+  }
+
+  async contarPendentesSgp({ comentarios = true, arquivos = true } = {}) {
+    return {
+      comentarios: comentarios ? (await this.comentariosSgpPendentes(Infinity)).length : 0,
+      arquivos: arquivos ? (await this.anexosSgpPendentes(Infinity)).length : 0,
+    };
+  }
+
+  async comentariosSgpDoProcesso(processoId) {
+    return (this.dados.comentariosSgp || []).filter((c) => c.processoId === String(processoId)).map((c) => ({ id: c.id, texto: c.texto, enviado: Boolean(c.enviadoEm) }));
   }
 
   async atualizarFinanceiro(processoId, financeiro) {

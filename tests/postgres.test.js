@@ -188,6 +188,30 @@ test('repositório Postgres: prints dos avisos (anexos)', async (t) => {
   assert.strictEqual(await repo.obterAnexo('x'), null);
 });
 
+test('repositório Postgres: fila de envios ao SGP (comentários e arquivos pendentes)', async (t) => {
+  const repo = new RepositorioPostgres(await novoBanco(t));
+  const p = criarProcesso({ id: 29, cliente: { id: '9', nome: 'C', contrato: '9' }, bloqueadoEm: '2026-11-01', inicio: '2026-11-02', cronograma });
+  p.ocorrencia = { numero: '555' };
+  await repo.salvarProcesso(p);
+  const c1 = await repo.salvarComentarioSgp({ processoId: '29', numero: '555', html: '<p>a</p>', texto: 'a', marcar: ['admin'] });
+  const dados = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1]);
+  const a1 = await repo.salvarAnexo({ processoId: '29', tarefaId: p.tarefas[1].id, nome: 'p.png', tipo: 'image/png', dados, em: '2026-12-09', por: 'Jessica' });
+  assert.deepStrictEqual(await repo.contarPendentesSgp(), { comentarios: 1, arquivos: 1 });
+  const [c] = await repo.comentariosSgpPendentes();
+  assert.deepStrictEqual([c.id, c.numero, c.marcar], [c1, '555', ['admin']]);
+  const [a] = await repo.anexosSgpPendentes();
+  assert.strictEqual(a.numero, '555');
+  assert.match(a.descricao, /^Print: /);
+  assert.ok(a.dados.equals(dados));
+  await repo.marcarComentarioSgp(c1, { erro: 'captcha', contaTentativa: false });
+  await repo.marcarAnexoErro(a1, 'captcha');
+  assert.deepStrictEqual(await repo.contarPendentesSgp(), { comentarios: 1, arquivos: 1 });
+  await repo.marcarComentarioSgp(c1, { enviadoEm: new Date().toISOString() });
+  await repo.marcarAnexoEnviado(a1, '2026-12-10');
+  assert.deepStrictEqual(await repo.contarPendentesSgp(), { comentarios: 0, arquivos: 0 });
+  assert.deepStrictEqual((await repo.comentariosSgpDoProcesso('29')).map((x) => x.enviado), [true]);
+});
+
 test('repositório Postgres: número da ocorrência criada pelo sistema fica gravado', async (t) => {
   const repo = new RepositorioPostgres(await novoBanco(t));
   const p = criarProcesso({ id: 1, cliente: { id: '9', nome: 'C', contrato: '9' }, bloqueadoEm: '2026-11-01', inicio: '2026-11-02', cronograma });

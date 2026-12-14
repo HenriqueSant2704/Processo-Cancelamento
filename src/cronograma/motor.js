@@ -103,6 +103,15 @@ function registrarPromessa(processo, { dataPromessa, por, data, observacao }, cr
   return processo;
 }
 
+// Dia da pergunta de uma etapa de espera, contando a partir do dia em que a espera começou.
+//  diasUteis: N -> espera N dias úteis (seg a sex, sem feriados) e pergunta no dia útil seguinte
+//                 (ex.: negativou na segunda 23/11, espera 10 dias úteis, avisa o Lucas no 11º: 08/12).
+//  dias: N      -> espera N dias corridos (se cair em fim de semana/feriado, vai para o próximo dia útil).
+function dataDecisaoAguardo(etapa, inicio, feriados = []) {
+  if (etapa.diasUteis != null) return adicionarDiasUteis(inicio, Number(etapa.diasUteis) + 1, feriados);
+  return proximoDiaUtil(adicionarDias(inicio, etapa.dias), feriados);
+}
+
 function iniciarEtapa(processo, etapaId, dataBase, cronograma) {
   const etapa = obterEtapa(cronograma, etapaId);
   const feriados = cronograma.feriados || [];
@@ -122,7 +131,7 @@ function iniciarEtapa(processo, etapaId, dataBase, cronograma) {
       etapa: etapa.id,
       tipo: 'decisao',
       descricao: etapa.decisao.pergunta,
-      data: proximoDiaUtil(adicionarDias(dataBase, etapa.dias), feriados),
+      data: dataDecisaoAguardo(etapa, dataBase, feriados),
     });
   } else if (etapa.tipo === 'acao' || etapa.tipo === 'final') {
     if (!(etapa.acoes || []).length) concluirEtapaSemDecisao(processo, etapa, dataBase, 'sistema', cronograma);
@@ -286,4 +295,4 @@ function agendaDoDia(processos, hoje) {
   );
 }
 
-module.exports = { criarProcesso, iniciarEtapa, concluirTarefa, posicionar, registrarPromessa, agendaDoDia, obterEtapa, obterFluxo };
+module.exports = { dataDecisaoAguardo, criarProcesso, iniciarEtapa, concluirTarefa, posicionar, registrarPromessa, agendaDoDia, obterEtapa, obterFluxo };

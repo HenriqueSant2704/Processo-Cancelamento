@@ -109,10 +109,10 @@ function atualizarFeriados(cronograma, datas) {
 
 // Reajusta a agenda dos processos ativos:
 //  - tarefa pendente marcada para sábado, domingo ou feriado vai para o próximo dia útil;
-//  - pergunta de etapa de espera (ex.: 10 dias depois da negativação) é recalculada se o prazo mudou.
+//  - pergunta de etapa de espera (ex.: 11º dia útil depois da negativação) é recalculada se o prazo mudou.
 async function reajustarAgenda({ repositorio, cronograma, hoje }) {
-  const { obterEtapa } = require('../cronograma/motor');
-  const { proximoDiaUtil, adicionarDias, ehDiaUtil } = require('../utils/datas');
+  const { obterEtapa, dataDecisaoAguardo } = require('../cronograma/motor');
+  const { proximoDiaUtil, ehDiaUtil } = require('../utils/datas');
   const feriados = cronograma.feriados || [];
   let ajustadas = 0;
   for (const resumo of await repositorio.listar()) {
@@ -128,7 +128,7 @@ async function reajustarAgenda({ repositorio, cronograma, hoje }) {
       const etapa = obterEtapa(cronograma, t.etapa);
       if (t.tipo === 'decisao' && etapa.tipo === 'aguardo' && !t.promessa) {
         const inicio = [...processo.historico].reverse().find((h) => h.evento === 'etapa-iniciada' && h.detalhes === etapa.nome);
-        if (inicio) nova = proximoDiaUtil(adicionarDias(inicio.data, etapa.dias), feriados);
+        if (inicio) nova = dataDecisaoAguardo(etapa, inicio.data, feriados);
       } else if (t.data >= hoje && !ehDiaUtil(t.data, feriados)) {
         nova = proximoDiaUtil(t.data, feriados);
       }

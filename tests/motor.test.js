@@ -54,18 +54,18 @@ test('fluxo completo até o cancelamento', () => {
   assert.strictEqual(p.etapaAtual, 'negativacao');
   concluirTodas(p, 'acao', '2026-11-23');
   assert.strictEqual(p.etapaAtual, 'aguardo-negativado');
-  assert.deepStrictEqual(datas(p, 'decisao'), ['2026-12-03']); // 10 dias corridos depois
-  decidir(p, 'nao', '2026-12-03');
-
-  assert.strictEqual(p.etapaAtual, 'aviso-cancelamento');
-  assert.deepStrictEqual(datas(p, 'contato'), ['2026-12-03', '2026-12-07']); // dia sim, dia não (pula o fim de semana)
-  assert.deepStrictEqual(datas(p, 'decisao'), ['2026-12-08']); // dia útil seguinte ao último aviso
+  assert.deepStrictEqual(datas(p, 'decisao'), ['2026-12-08']); // 10 dias úteis de espera, pergunta no 11º dia útil (terça 08/12)
   decidir(p, 'nao', '2026-12-08');
 
+  assert.strictEqual(p.etapaAtual, 'aviso-cancelamento');
+  assert.deepStrictEqual(datas(p, 'contato'), ['2026-12-08', '2026-12-10']); // dia sim, dia não
+  assert.deepStrictEqual(datas(p, 'decisao'), ['2026-12-11']); // dia útil seguinte ao último aviso
+  decidir(p, 'nao', '2026-12-11');
+
   assert.strictEqual(p.etapaAtual, 'cancelamento');
-  concluirTodas(p, 'acao', '2026-12-08');
+  concluirTodas(p, 'acao', '2026-12-11');
   assert.strictEqual(p.etapaAtual, 'retirada-equipamentos');
-  assert.deepStrictEqual(datas(p, 'decisao'), ['2027-01-07']); // 30 dias
+  assert.deepStrictEqual(datas(p, 'decisao'), ['2027-01-11']); // 30 dias (10/01 é domingo -> segunda)
   decidir(p, 'nao', '2027-01-11');
 
   assert.strictEqual(p.etapaAtual, 'indenizacao');
@@ -109,12 +109,22 @@ test('ajustar etapa: cliente que já recebeu 2 avisos antes do sistema', () => {
   assert.ok(p.historico.some((h) => h.evento === 'etapa-ajustada'));
 });
 
+test('espera da negativação: 10 dias úteis, pula feriado, pergunta no 11º dia útil', () => {
+  const { dataDecisaoAguardo, obterEtapa } = require('../src/cronograma/motor');
+  const etapa = obterEtapa(cronograma, 'aguardo-negativado');
+  assert.strictEqual(dataDecisaoAguardo(etapa, '2026-11-23'), '2026-12-08');
+  // Natal (25/12) e Ano-Novo (01/01) como feriados: não contam.
+  assert.strictEqual(dataDecisaoAguardo(etapa, '2026-12-21', ['2026-12-25', '2027-01-01']), '2027-01-07');
+  // Negativou numa sexta: o 1º dia de espera é a segunda.
+  assert.strictEqual(dataDecisaoAguardo(etapa, '2026-11-20'), '2026-12-07');
+});
+
 test('ajustar etapa: cliente já negativado, espera conta da data real', () => {
   const { posicionar } = require('../src/cronograma/motor');
   const p = novo('2026-11-17');
   posicionar(p, { etapaId: 'aguardo-negativado', dataReferencia: '2026-11-05', por: 'Jessica', data: '2026-11-17' }, cronograma);
   assert.strictEqual(p.etapaAtual, 'aguardo-negativado');
-  assert.deepStrictEqual(datas(p, 'decisao'), ['2026-11-16']); // 05/11 + 10 dias = 15/11 (domingo) -> segunda
+  assert.deepStrictEqual(datas(p, 'decisao'), ['2026-11-20']); // 05/11 (qui) + 10 dias úteis = 19/11; pergunta no 11º dia útil (sex 20/11)
   assert.strictEqual(datas(p, 'contato').length, 0); // avisos antigos cancelados
 });
 

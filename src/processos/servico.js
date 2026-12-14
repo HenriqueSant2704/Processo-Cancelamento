@@ -92,7 +92,7 @@ async function enviarAvisosPendentes({ repositorio, cronograma, hoje, comentar, 
       const texto = `[Têmis] ${regra.texto}\nContrato ${processo.cliente.contrato}.${para ? `\n@${para}` : ''}`;
       const { htmlComentario } = require('./comentarios');
       const html = htmlComentario({ tipo: 'aviso', titulo: t.descricao, texto: regra.texto, por: 'sistema', data: hoje }, { processo, hoje, nomeDestinatario: (nomes || {})[para] || '' });
-      await comentar({ numero: processo.ocorrencia.numero, texto, html, marcar: [para] });
+      await comentar({ processoId: processo.id, numero: processo.ocorrencia.numero, texto, html, marcar: [para] });
       t.avisadoEm = hoje;
       mudou = true;
       enviados++;

@@ -114,3 +114,64 @@ test('login do SGP com captcha: mensagem clara para pedir liberação ao suporte
   const sessao = criarSessaoWeb({ origem: 'https://sgp.exemplo', usuario: 'u', senha: 's', buscar });
   await assert.rejects(sessao.entrar(), /captcha.*suporte do SGP/s);
 });
+
+test('ocorrência criada pelo sistema: o comentário de abertura vai pela fila e sai quando o SGP aceita', async (t) => {
+  const cronograma = carregarCronograma();
+  const repositorio = new RepositorioJson(null);
+  const p = criarProcesso({ id: '31', cliente: { id: '500', nome: 'Cliente', contrato: '500' }, bloqueadoEm: '2026-11-15', inicio: '2026-11-16', cronograma });
+  await repositorio.salvarProcesso(p);
+  const etapa = cronograma.etapas.find((e) => e.ocorrenciaSgp && p.tarefas.some((x) => x.etapa === e.id && x.descricao === e.ocorrenciaSgp.acao));
+  const tarefa = p.tarefas.find((x) => x.etapa === etapa.id && x.descricao === etapa.ocorrenciaSgp.acao);
+  let travado = true;
+  const comentados = [];
+  const comentar = async (c) => { if (travado) throw new Error('O SGP passou a pedir a verificação anti-robô (captcha) no login.'); comentados.push(c); };
+  const enviosSgp = criarEnviosSgp({ repositorio, comentar, log: silencio });
+  const chamar = subir(t, { repositorio, comentarOcorrenciaSgp: comentar, enviosSgp, criarOcorrenciaSgp: async (d) => ({ protocolo: '888', tipo: d.tipoNome }) });
+  const r = await chamar(`/api/tarefas/${tarefa.id}/ocorrencia?data=2026-11-16`, { por: 'Jessica', conteudo: 'Abrindo a negativação.' });
+  assert.strictEqual(r.status, 200);
+  await enviosSgp.processar();
+  assert.strictEqual(comentados.length, 0);
+  assert.strictEqual((await repositorio.contarPendentesSgp()).comentarios, 1); // guardado, não perdido
+  travado = false;
+  await enviosSgp.processar();
+  assert.strictEqual(comentados.length, 1);
+  assert.strictEqual(comentados[0].numero, '888');
+  assert.match(comentados[0].texto, /aberta pelo sistema/i);
+});
+
+test('promessa: o marcador {dataPromessa} vira a data escolhida no comentário', async (t) => {
+  const cronograma = carregarCronograma();
+  const repositorio = new RepositorioJson(null);
+  const p = criarProcesso({ id: '32', cliente: { id: '501', nome: 'Cliente', contrato: '501' }, bloqueadoEm: '2026-11-15', inicio: '2026-11-16', cronograma });
+  p.ocorrencia = { numero: '999' };
+  await repositorio.salvarProcesso(p);
+  const comentados = [];
+  const comentar = async (c) => { comentados.push(c); };
+  const enviosSgp = criarEnviosSgp({ repositorio, comentar, log: silencio });
+  const chamar = subir(t, { repositorio, comentarOcorrenciaSgp: comentar, enviosSgp });
+  const r = await chamar('/api/processos/32/promessa?data=2026-11-16', { por: 'Jessica', dataPromessa: '2026-11-25', mensagem: 'O cliente prometeu regularizar até {dataPromessa}.' });
+  assert.strictEqual(r.status, 200);
+  await enviosSgp.processar();
+  const texto = comentados.map((c) => c.texto + c.html).join(' ');
+  assert.match(texto, /25\/11\/2026/);
+  assert.doesNotMatch(texto, /\{dataPromessa\}/);
+});
+
+test('ação em cliente ainda sem ocorrência: o comentário fica guardado e sai quando a ocorrência é ligada', async (t) => {
+  const cronograma = carregarCronograma();
+  const repositorio = new RepositorioJson(null);
+  const p = criarProcesso({ id: '33', cliente: { id: '502', nome: 'Cliente', contrato: '502' }, bloqueadoEm: '2026-11-15', inicio: '2026-11-16', cronograma });
+  await repositorio.salvarProcesso(p);
+  const comentados = [];
+  const comentar = async (c) => { comentados.push(c); };
+  const enviosSgp = criarEnviosSgp({ repositorio, comentar, log: silencio });
+  const chamar = subir(t, { repositorio, comentarOcorrenciaSgp: comentar, enviosSgp });
+  const r = await chamar('/api/processos/33/promessa?data=2026-11-16', { por: 'Jessica', dataPromessa: '2026-11-25', mensagem: 'Prometeu pagar.' });
+  assert.strictEqual(r.status, 200);
+  await enviosSgp.processar();
+  assert.strictEqual(comentados.length, 0);
+  await repositorio.atualizarOcorrencia('33', '1234');
+  await enviosSgp.processar();
+  assert.strictEqual(comentados.length, 1);
+  assert.strictEqual(comentados[0].numero, '1234');
+});

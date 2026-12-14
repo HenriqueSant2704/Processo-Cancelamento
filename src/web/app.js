@@ -163,13 +163,16 @@ function criarApp(opcoes) {
   const comentar = (processo, evento) => {
     // Depois de qualquer ação, confere avisos pendentes (ex.: OS de retirada que acabou de ficar para hoje).
     if (typeof opcoes.aposAcao === 'function') Promise.resolve().then(opcoes.aposAcao).catch(() => {});
-    if (!comentarOcorrenciaSgp || !processo.ocorrencia || !processo.ocorrencia.numero) return;
+    if (!comentarOcorrenciaSgp) return;
+    // Sem ocorrência ligada ainda: o comentário fica guardado e sai quando a ocorrência for ligada
+    // (pela sincronização ou pelo botão "Criar no SGP"). Antes ele era descartado sem aviso.
+    const numero = processo.ocorrencia && processo.ocorrencia.numero ? processo.ocorrencia.numero : '';
     const marcar = (evento.marcar || []).filter(Boolean); // só quem a pessoa escolheu
     const contexto = { processo, hoje: hoje(), nomeDestinatario: nomeDe(marcar[0]) };
     const html = htmlComentario(evento, contexto);
     const texto = textoComentario(evento, contexto);
-    envios.comentario({ processoId: processo.id, numero: processo.ocorrencia.numero, html, texto, marcar })
-      .catch((erro) => console.error(`Comentário na ocorrência ${processo.ocorrencia.numero} não foi guardado: ${erro.message}`));
+    envios.comentario({ processoId: processo.id, numero, html, texto, marcar })
+      .catch((erro) => console.error(`Comentário na ocorrência ${numero || '(ainda sem ocorrência)'} do processo ${processo.id} não foi guardado: ${erro.message}`));
   };
   // Situação da fila de envios ao SGP, para o aviso na tela (null = nada a mostrar).
   const statusEnvios = () => {
@@ -304,6 +307,10 @@ function criarApp(opcoes) {
             data: hojeISO(),
             criar: (dados) => criarOcorrenciaSgp({ ...dados, usuarioSgp: usuario && usuario.sgpLogin ? usuario.sgpLogin : null, por: usuario ? usuario.nome : corpo.por }),
           });
+          // Comentário de abertura: vai pela fila (guardado no banco e reenviado se o SGP recusar).
+          const quem = usuario ? usuario.nome : (typeof corpo.por === 'string' && corpo.por.trim() ? corpo.por.trim().slice(0, 80) : 'usuário do sistema');
+          const tipoNome = (obterEtapa(cronograma, (processo.tarefas.find((t) => t.id === m[1]) || {}).etapa || processo.etapaAtual) || {}).ocorrenciaSgp?.tipo || 'ocorrência';
+          comentar(processo, { tipo: 'aviso', titulo: `Ocorrência aberta pelo sistema (${tipoNome})`, texto: 'Esta ocorrência foi aberta pelo sistema de cobrança. Os próximos passos e as notificações ao cliente serão registrados aqui.', por: quem, data: hojeISO(), marcar: [] });
           return responderJson(res, 200, { protocolo, aviso, detalhe: await detalhe(processo, hojeISO()) });
         } catch (erro) {
           console.error(`Criar ocorrência (tarefa ${m[1]}): ${erro.message}`);
@@ -434,7 +441,7 @@ function criarApp(opcoes) {
           };
           registrarPromessa(processo, dadosPromessa, cronograma);
           await repositorio.salvarProcesso(processo);
-          comentar(processo, { tipo: 'promessa', ...dadosPromessa, mensagem: mensagemDe(corpo), titulo: 'Promessa de pagamento', marcar: marcadosDe(corpo) });
+          comentar(processo, { tipo: 'promessa', ...dadosPromessa, mensagem: mensagemDe(corpo).replace(/\{\s*dataPromessa\s*\}|__\/__\/____/g, dadosPromessa.dataPromessa.split('-').reverse().join('/')), titulo: 'Promessa de pagamento', marcar: marcadosDe(corpo) });
         } catch (erro) {
           if (erro instanceof ErroConflito) throw new ErroHttp(409, erro.message);
           throw new ErroHttp(400, erro.message);

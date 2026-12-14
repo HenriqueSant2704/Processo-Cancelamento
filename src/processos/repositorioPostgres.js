@@ -165,15 +165,17 @@ class RepositorioPostgres {
   async salvarComentarioSgp({ processoId, numero, html, texto, marcar, em }) {
     const { rows } = await this.banco.query(
       'insert into comentarios_sgp (processo_id, numero, html, texto, marcar, criado_em) values ($1, $2, $3, $4, $5, $6) returning id::text as id',
-      [String(processoId), String(numero), html || null, texto || null, JSON.stringify(marcar || []), em || new Date().toISOString()],
+      [String(processoId), numero ? String(numero) : '', html || null, texto || null, JSON.stringify(marcar || []), em || new Date().toISOString()],
     );
     return rows[0].id;
   }
 
   async comentariosSgpPendentes(limite = 40) {
     const { rows } = await this.banco.query(
-      `select id::text as id, processo_id, numero, html, texto, marcar, tentativas from comentarios_sgp
-        where enviado_em is null and tentativas < $1 order by id limit $2`, [MAX_TENTATIVAS, limite]);
+      `select c.id::text as id, c.processo_id, coalesce(nullif(c.numero, ''), p.ocorrencia_numero) as numero, c.html, c.texto, c.marcar, c.tentativas
+         from comentarios_sgp c left join processos p on p.id::text = c.processo_id
+        where c.enviado_em is null and c.tentativas < $1 and coalesce(nullif(c.numero, ''), p.ocorrencia_numero) is not null
+        order by c.id limit $2`, [MAX_TENTATIVAS, limite]);
     return rows.map((r) => ({ id: r.id, processoId: r.processo_id, numero: r.numero, html: r.html, texto: r.texto, marcar: r.marcar || [], tentativas: r.tentativas }));
   }
 
@@ -203,7 +205,8 @@ class RepositorioPostgres {
 
   async contarPendentesSgp({ comentarios = true, arquivos = true } = {}) {
     const { rows } = await this.banco.query(
-      `select (select count(*) from comentarios_sgp where enviado_em is null and tentativas < $1)::int as comentarios,
+      `select (select count(*) from comentarios_sgp c left join processos p on p.id::text = c.processo_id
+                where c.enviado_em is null and c.tentativas < $1 and coalesce(nullif(c.numero, ''), p.ocorrencia_numero) is not null)::int as comentarios,
               (select count(*) from anexos a join processos p on p.id::text = a.processo_id
                 where a.enviado_sgp_em is null and p.ocorrencia_numero is not null and a.tentativas_sgp < $1)::int as arquivos`, [MAX_TENTATIVAS]);
     return { comentarios: comentarios ? rows[0].comentarios : 0, arquivos: arquivos ? rows[0].arquivos : 0 };

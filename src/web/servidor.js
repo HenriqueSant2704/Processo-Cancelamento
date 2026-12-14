@@ -66,19 +66,8 @@ async function iniciarServidor({ arquivoDados, modoDemo = false } = {}) {
         contrato, tipoNome, conteudo, responsavel,
         metodo: config.sgp.metodoOcorrencia, usuario: usuarioSgp || config.sgp.usuarioOcorrencia, abrirOs: config.sgp.abrirOsJunto,
       });
-      try {
-        const { htmlComentario } = require('../processos/comentarios');
-        const nome = '';
-        await comentador.comentar({
-          numero: criada.protocolo,
-          html: htmlComentario({ tipo: 'aviso', titulo: `Ocorrência aberta pelo sistema (${tipoNome})`, texto: `Esta ocorrência foi aberta pelo sistema de cobrança. Os próximos passos e as notificações ao cliente serão registrados aqui.`, por: por || 'usuário do sistema', data: new Date().toISOString().slice(0, 10) }, { nomeDestinatario: nome }),
-          texto: `[Têmis] Ocorrência criada pelo sistema de cobrança por ${por || 'usuário do sistema'}.`,
-          marcar: [], // o sistema não marca ninguém sozinho (regra do Miguel)
-        });
-      } catch (erro) {
-        criada.aviso = `A ocorrência foi criada, mas o comentário não: ${erro.message}`;
-        console.error(criada.aviso);
-      }
+      // O comentário de abertura NÃO sai daqui: vai pela fila de envios (app.js), que guarda no banco
+      // e reenvia sozinha se o SGP recusar (antes ele se perdia quando o login do SGP falhava).
       return criada;
     };
     console.log('Criar ocorrência no SGP pelo sistema: LIGADO.');
@@ -140,7 +129,7 @@ async function iniciarServidor({ arquivoDados, modoDemo = false } = {}) {
     if (!comentarOcorrenciaSgp || !config.sgp.avisosAutomaticos) return;
     try {
       const n = await servico.enviarAvisosPendentes({
-        repositorio: armazenamento.repositorio, cronograma, hoje: dia, comentar: comentarOcorrenciaSgp, destinatarios: { os: config.sgp.responsavelOs }, nomes: config.sgp.nomes,
+        repositorio: armazenamento.repositorio, cronograma, hoje: dia, comentar: enviosSgp.guarda ? (dados) => enviosSgp.comentario(dados) : comentarOcorrenciaSgp, destinatarios: { os: config.sgp.responsavelOs }, nomes: config.sgp.nomes,
       });
       if (n) console.log(`Avisos enviados nas ocorrências: ${n}`);
     } catch (erro) {

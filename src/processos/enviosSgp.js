@@ -85,11 +85,12 @@ function criarEnviosSgp({ repositorio, comentar = null, anexar = null, agora = (
   async function comentario({ processoId, numero, html, texto, marcar = [] }) {
     if (!comentar) return null;
     if (!guarda) {
+      if (!numero) return null; // sem banco que guarde, não há como esperar a ocorrência
       corrente = corrente.then(() => comentar({ numero, html, texto, marcar }))
         .catch((erro) => log.error(`Comentário na ocorrência ${numero} falhou: ${erro.message}`));
       return corrente;
     }
-    await repositorio.salvarComentarioSgp({ processoId: String(processoId), numero: String(numero), html, texto, marcar, em: agora() });
+    await repositorio.salvarComentarioSgp({ processoId: String(processoId), numero: numero ? String(numero) : '', html, texto, marcar, em: agora() });
     return processar();
   }
 

@@ -98,13 +98,23 @@ class RepositorioJson {
   async salvarComentarioSgp({ processoId, numero, html, texto, marcar, em }) {
     this.dados.comentariosSgp = this.dados.comentariosSgp || [];
     const id = String(this.dados.comentariosSgp.length + 1);
-    this.dados.comentariosSgp.push({ id, processoId: String(processoId), numero: String(numero), html, texto, marcar: marcar || [], em, enviadoEm: null, tentativas: 0, erro: null });
+    this.dados.comentariosSgp.push({ id, processoId: String(processoId), numero: numero ? String(numero) : '', html, texto, marcar: marcar || [], em, enviadoEm: null, tentativas: 0, erro: null });
     this.gravarArquivo();
     return id;
   }
 
   async comentariosSgpPendentes(limite = 40) {
-    return (this.dados.comentariosSgp || []).filter((c) => !c.enviadoEm && c.tentativas < MAX_TENTATIVAS).slice(0, limite).map((c) => ({ ...c }));
+    // Sem número guardado: usa a ocorrência ligada ao processo agora; sem nenhuma, ainda espera.
+    const lista = [];
+    for (const c of this.dados.comentariosSgp || []) {
+      if (c.enviadoEm || c.tentativas >= MAX_TENTATIVAS) continue;
+      let numero = c.numero;
+      if (!numero) { const p = await this.obter(c.processoId); numero = p && p.ocorrencia && p.ocorrencia.numero ? String(p.ocorrencia.numero) : ''; }
+      if (!numero) continue;
+      lista.push({ ...c, numero });
+      if (lista.length >= limite) break;
+    }
+    return lista;
   }
 
   async marcarComentarioSgp(id, { enviadoEm = null, erro = null, contaTentativa = false }) {

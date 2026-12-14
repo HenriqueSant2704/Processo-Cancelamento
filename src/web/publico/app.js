@@ -1068,11 +1068,21 @@
     f.reset();
     f.dataPromessa.min = hoje();
     promessaAtual.editado = false;
-    f.mensagem.value = (d.modelos || {}).promessa || '';
+    f.mensagem.value = ((d.modelos || {}).promessa || '').replace(/\{\s*dataPromessa\s*\}/g, '__/__/____');
+    promessaAtual.dataPosta = '__/__/____';
     prepararMarcar(f);
     $('#promessa-cliente').textContent = `${titulo(d.cliente.nome)} · contrato #${d.cliente.contrato}`;
     $('#janela-promessa').showModal();
     f.dataPromessa.focus();
+  }
+  // Troca o marcador {dataPromessa} (e a data posta antes, se a pessoa mudou a data) pela data escolhida.
+  const dataBRDe = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
+  function comDataPromessa(texto, iso) {
+    const data = dataBRDe(iso);
+    if (!data) return texto;
+    let t = String(texto || '').replace(/\{\s*dataPromessa\s*\}/g, data);
+    if (promessaAtual && promessaAtual.dataPosta && promessaAtual.dataPosta !== data) t = t.split(promessaAtual.dataPosta).join(data);
+    return t;
   }
   async function enviarPromessa(e) {
     e.preventDefault();
@@ -1081,7 +1091,7 @@
     const botao = f.querySelector('[type=submit]');
     botao.disabled = true;
     try {
-      await api(`/api/processos/${promessaAtual.id}/promessa`, { method: 'POST', body: JSON.stringify({ por: estado.usuario, dataPromessa: f.dataPromessa.value, observacao: f.observacao.value, mensagem: f.mensagem.value.replace('{dataPromessa}', 'a data combinada'), marcar: marcadosEm(f) }) });
+      await api(`/api/processos/${promessaAtual.id}/promessa`, { method: 'POST', body: JSON.stringify({ por: estado.usuario, dataPromessa: f.dataPromessa.value, observacao: f.observacao.value, mensagem: comDataPromessa(f.mensagem.value, f.dataPromessa.value), marcar: marcadosEm(f) }) });
       $('#janela-promessa').close();
       avisar(`Promessa registrada para ${dataCurta(f.dataPromessa.value)}. Os avisos ficam pausados até lá.`);
       await aposAcao();
@@ -1501,11 +1511,17 @@
   $('#form-mensagem').addEventListener('submit', enviarMensagem);
   ligarArquivos('mensagem', $('#form-mensagem').anexo, $('#janela-mensagem'));
   $('#mensagem-cancelar').addEventListener('click', () => $('#janela-mensagem').close());
-  $('#form-promessa').addEventListener('input', (e) => {
+  const aoMudarPromessa = (e) => {
     const f = e.currentTarget;
     if (e.target === f.mensagem) { promessaAtual.editado = true; return; }
-    if (e.target === f.dataPromessa && !promessaAtual.editado && f.dataPromessa.value) f.mensagem.value = ((promessaAtual.modelos || {}).promessa || '').replace('{dataPromessa}', f.dataPromessa.value.split('-').reverse().join('/'));
-  });
+    if (e.target === f.dataPromessa && f.dataPromessa.value) {
+      // Mesmo se a mensagem já foi ajustada, a data entra no lugar do marcador (ou da data anterior).
+      f.mensagem.value = comDataPromessa(promessaAtual.editado ? f.mensagem.value : ((promessaAtual.modelos || {}).promessa || ''), f.dataPromessa.value);
+      promessaAtual.dataPosta = dataBRDe(f.dataPromessa.value);
+    }
+  };
+  $('#form-promessa').addEventListener('input', aoMudarPromessa);
+  $('#form-promessa').addEventListener('change', aoMudarPromessa);
   $('#decisao-cancelar').addEventListener('click', () => $('#janela-decisao').close());
   $('#form-senha').addEventListener('submit', trocarSenha);
   $('#senha-cancelar').addEventListener('click', () => $('#janela-senha').close());

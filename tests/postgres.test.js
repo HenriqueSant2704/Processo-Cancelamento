@@ -212,6 +212,19 @@ test('repositório Postgres: fila de envios ao SGP (comentários e arquivos pend
   assert.deepStrictEqual((await repo.comentariosSgpDoProcesso('29')).map((x) => x.enviado), [true]);
 });
 
+test('repositório Postgres: comentário de processo ainda sem ocorrência espera e sai quando ela é ligada', async (t) => {
+  const repo = new RepositorioPostgres(await novoBanco(t));
+  const p = criarProcesso({ id: 30, cliente: { id: '10', nome: 'C', contrato: '10' }, bloqueadoEm: '2026-11-01', inicio: '2026-11-02', cronograma });
+  await repo.salvarProcesso(p);
+  await repo.salvarComentarioSgp({ processoId: '30', numero: '', html: '<p>x</p>', texto: 'x', marcar: [] });
+  assert.deepStrictEqual(await repo.comentariosSgpPendentes(), []);
+  assert.strictEqual((await repo.contarPendentesSgp()).comentarios, 0);
+  await repo.atualizarOcorrencia('30', '777');
+  const [c] = await repo.comentariosSgpPendentes();
+  assert.strictEqual(c.numero, '777');
+  assert.strictEqual((await repo.contarPendentesSgp()).comentarios, 1);
+});
+
 test('repositório Postgres: número da ocorrência criada pelo sistema fica gravado', async (t) => {
   const repo = new RepositorioPostgres(await novoBanco(t));
   const p = criarProcesso({ id: 1, cliente: { id: '9', nome: 'C', contrato: '9' }, bloqueadoEm: '2026-11-01', inicio: '2026-11-02', cronograma });

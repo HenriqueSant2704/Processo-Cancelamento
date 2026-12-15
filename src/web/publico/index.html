@@ -313,22 +313,36 @@
     </form>
   </dialog>
 
-  <!-- Anotação livre na ocorrência -->
+  <!-- Comentário na ocorrência (botão redondo no canto e botão da ficha) -->
   <dialog class="janela" id="janela-anotacao">
     <form method="dialog" id="form-anotacao">
       <span class="sobretitulo" id="anotacao-cliente"></span>
-      <h3>Registrar na ocorrência</h3>
-      <p class="texto-suave">Fica no histórico do cliente aqui e vai para a ocorrência no SGP. Só é notificado quem você marcar.</p>
+      <h3>Comentar na ocorrência</h3>
+      <p class="texto-suave">O comentário vai para a ocorrência do cliente no SGP e fica no histórico aqui. Só recebe a notificação quem você marcar.</p>
+      <div class="escolher-cliente" id="anotacao-escolher" hidden>
+        <label class="campo">
+          <span>Cliente</span>
+          <input type="search" id="anotacao-busca" placeholder="Digite o nome ou o contrato" autocomplete="off">
+        </label>
+        <div class="escolher-lista" id="anotacao-lista" role="listbox" aria-label="Clientes"></div>
+      </div>
+      <div class="cliente-escolhido" id="anotacao-escolhido" hidden></div>
+      <p class="nota-sem-ocorrencia" id="anotacao-sem-ocorrencia" hidden>Este cliente ainda não tem ocorrência ligada. O comentário fica guardado e vai para o SGP assim que a ocorrência for ligada.</p>
       <label class="campo">
-        <span>Texto</span>
-        <textarea name="texto" rows="7" maxlength="3000" required minlength="3"></textarea>
+        <span>Comentário</span>
+        <textarea name="texto" rows="6" maxlength="3000" required minlength="3" placeholder="Ex.: Lucas, o cliente prometeu pagar sexta. Posso aguardar?"></textarea>
       </label>
       <div class="janela-acoes">
         <button type="button" class="botao fantasma" id="anotacao-cancelar">Cancelar</button>
-        <button type="submit" class="botao primario">Registrar</button>
+        <button type="submit" class="botao primario">Enviar comentário</button>
       </div>
     </form>
   </dialog>
+
+  <!-- Botão redondo no canto: comentar na ocorrência de qualquer cliente -->
+  <button type="button" class="botao-flutuante" id="botao-comentar" title="Comentar na ocorrência de um cliente" aria-label="Comentar na ocorrência de um cliente" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l2.1-5.6A8.4 8.4 0 1 1 21 11.5Z"/><path d="M8 10h8M8 13.5h5"/></svg>
+  </button>
 
   <!-- Criar ocorrência no SGP -->
   <dialog class="janela" id="janela-ocorrencia">

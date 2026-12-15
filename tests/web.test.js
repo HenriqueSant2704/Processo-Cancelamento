@@ -271,3 +271,23 @@ test('mensagens prontas: cada passo vem com o texto padrão e quem pode ser marc
   assert.deepStrictEqual(comentarios[0].marcar, ['admin']);
   assert.deepStrictEqual(comentarios[1].marcar, []);
 });
+
+test('botão "Comentar na ocorrência": comentário com o nome de quem escreveu e só marca quem foi escolhido', async (t) => {
+  const { criarProcesso } = require('../src/cronograma/motor');
+  const repositorio = new RepositorioJson(null);
+  const cronograma = carregarCronograma();
+  const p = criarProcesso({ id: '1', cliente: { id: '50', nome: 'Cliente', contrato: '50' }, bloqueadoEm: '2026-11-15', inicio: '2026-11-16', cronograma });
+  p.ocorrencia = { numero: '999' };
+  await repositorio.salvarProcesso(p);
+  const comentarios = [];
+  const { chamar } = subir(t, { repositorio, modoDemo: true, responsavelSgp: 'jessica_rasteiro', supervisorSgp: 'admin', nomes: { admin: 'Lucas', jessica_rasteiro: 'Jéssica' }, comentarOcorrenciaSgp: async (c) => { comentarios.push(c); } });
+  const d = '?data=2026-11-16';
+  const r = await chamar(`/api/processos/1/registro${d}`, { por: 'Jéssica', texto: 'Lucas, o cliente pediu mais 5 dias. Posso esperar?', comentario: true, marcar: ['admin', 'intruso'] });
+  assert.strictEqual(r.status, 200);
+  await new Promise((r2) => setTimeout(r2, 20));
+  assert.strictEqual(comentarios.length, 1);
+  assert.strictEqual(comentarios[0].numero, '999');
+  assert.deepStrictEqual(comentarios[0].marcar, ['admin']); // só quem existe na lista de pessoas
+  assert.match(comentarios[0].texto, /Comentário de Jéssica/);
+  assert.match(comentarios[0].texto, /mais 5 dias/);
+});

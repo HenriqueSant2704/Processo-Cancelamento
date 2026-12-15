@@ -675,6 +675,7 @@
   }
 
   function desenharFicha(d) {
+    estado.fichaAtual = d;
     const fim = d.status !== 'ativo';
     const simples = d.paraHoje.filter((t) => t.tipo === 'acao' && !t.anexoObrigatorio);
     const proxima = d.proxima;
@@ -737,7 +738,7 @@
           el('div', { class: 'lc-meta' }, el('span', { class: 'mono' }, `Contrato #${d.cliente.contrato}`), '·', el('span', { class: 'mono' }, `Processo ${d.id}`),
             d.ocorrencia && d.ocorrencia.numero ? ['·', el('span', { class: 'mono', title: 'Ocorrência no SGP' }, `Ocorrência ${d.ocorrencia.numero}`)] : null)),
         situacao,
-        d.ocorrencia && d.ocorrencia.numero ? el('button', { class: 'botao fantasma pequeno', title: 'Anotação que fica aqui e vai para a ocorrência, sem marcar ninguém', onclick: () => abrirAnotacao(d) }, 'Registrar') : null,
+        el('button', { class: 'botao fantasma pequeno', title: 'Escrever um comentário na ocorrência deste cliente no SGP e marcar quem você quiser', onclick: () => abrirAnotacao(d) }, ico('contato'), 'Comentar'),
         fim ? null : el('button', { class: 'botao fantasma pequeno', title: 'Para clientes já tratados antes do sistema', onclick: () => abrirAjuste(d) }, 'Ajustar etapa')),
       el('div', { class: 'ficha-corpo' },
         // O que fazer vem primeiro; o resto fica em duas colunas (processo | cliente).
@@ -1169,26 +1170,80 @@
     }
   }
 
-  // ---------- Anotação livre na ocorrência ----------
-  let anotacaoAtual = null;
+  // ---------- Comentar na ocorrência ----------
+  // Abre pelo botão redondo no canto (escolhe o cliente na janela; se uma ficha estiver aberta,
+  // já vem com aquele cliente) ou pelo botão "Comentar" da ficha. Ninguém é marcado sozinho.
+  let anotacaoAtual = null; // cliente escolhido: { id, cliente, ocorrencia }
+  let carregandoClientesAnotacao = false;
+  function escolherClienteAnotacao(c) {
+    anotacaoAtual = c;
+    const tem = Boolean(c);
+    $('#anotacao-escolher').hidden = tem;
+    $('#anotacao-escolhido').hidden = !tem;
+    $('#anotacao-sem-ocorrencia').hidden = !tem || Boolean(c.ocorrencia && c.ocorrencia.numero);
+    $('#anotacao-cliente').textContent = tem ? 'Comentário para a ocorrência' : 'Escolha o cliente';
+    if (tem) {
+      $('#anotacao-escolhido').replaceChildren(
+        el('span', { class: 'avatar' }, iniciais(c.cliente.nome)),
+        el('div', { class: 'ce-texto' },
+          el('strong', {}, titulo(c.cliente.nome)),
+          el('span', { class: 'mono' }, `Contrato #${c.cliente.contrato}${c.ocorrencia && c.ocorrencia.numero ? ` · Ocorrência ${c.ocorrencia.numero}` : ''}`)),
+        el('button', { type: 'button', class: 'link-mini', onclick: () => { escolherClienteAnotacao(null); $('#anotacao-busca').focus(); } }, 'Trocar'));
+    } else {
+      $('#anotacao-busca').value = '';
+      desenharListaAnotacao();
+    }
+  }
+  const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  function desenharListaAnotacao() {
+    // A lista de clientes só é buscada quando ainda não veio (ex.: a pessoa está na tela "Hoje").
+    if (!estado.processos && !carregandoClientesAnotacao) {
+      carregandoClientesAnotacao = true;
+      api('/api/processos').then((r) => { estado.processos = r.processos; estado.etapas = r.etapas; if (!anotacaoAtual) desenharListaAnotacao(); })
+        .catch((erro) => avisar(erro.message, 'erro')).finally(() => { carregandoClientesAnotacao = false; });
+    }
+    const termo = semAcento($('#anotacao-busca').value.trim());
+    const todos = estado.processos || [];
+    const achados = todos.filter((c) => !termo || semAcento(c.cliente.nome).includes(termo) || String(c.cliente.contrato).includes(termo) || String((c.ocorrencia && c.ocorrencia.numero) || '').includes(termo));
+    const lista = achados.slice(0, 8);
+    $('#anotacao-lista').replaceChildren(
+      ...lista.map((c) => el('button', { type: 'button', class: 'escolher-item', role: 'option', onclick: () => { escolherClienteAnotacao(c); $('#form-anotacao').texto.focus(); } },
+        el('span', { class: 'avatar' }, iniciais(c.cliente.nome)),
+        el('div', { class: 'ce-texto' }, el('strong', {}, titulo(c.cliente.nome)),
+          el('span', { class: 'mono' }, `Contrato #${c.cliente.contrato}${c.ocorrencia && c.ocorrencia.numero ? ` · Ocorrência ${c.ocorrencia.numero}` : ' · sem ocorrência ainda'}${c.status !== 'ativo' ? ' · encerrado' : ''}`)))),
+      !todos.length ? el('div', { class: 'escolher-vazio' }, 'Carregando clientes...')
+        : !achados.length ? el('div', { class: 'escolher-vazio' }, 'Nenhum cliente com esse nome ou contrato.')
+          : achados.length > lista.length ? el('div', { class: 'escolher-vazio' }, `Mais ${achados.length - lista.length}. Digite para achar.`) : null);
+  }
   function abrirAnotacao(d) {
     if (!garantirUsuario()) return;
-    anotacaoAtual = d;
     $('#form-anotacao').reset();
     prepararMarcar($('#form-anotacao'));
-    $('#anotacao-cliente').textContent = `${titulo(d.cliente.nome)} · contrato #${d.cliente.contrato}`;
+    escolherClienteAnotacao(d || null);
     $('#janela-anotacao').showModal();
+    if (d) $('#form-anotacao').texto.focus();
+    else $('#anotacao-busca').focus();
+  }
+  // Botão redondo: se uma ficha está aberta, já vem com o cliente dela.
+  function abrirComentarioRapido() {
+    const f = estado.fichaAtual;
+    const aberta = f && estado.selecionado === f.id && $('#ficha').classList.contains('aberta');
+    abrirAnotacao(aberta ? f : null);
   }
   async function enviarAnotacao(e) {
     e.preventDefault();
     const f = e.currentTarget;
+    if (!anotacaoAtual) { avisar('Escolha o cliente antes de enviar.', 'erro'); $('#anotacao-busca').focus(); return; }
     if (!f.reportValidity()) return;
     const botao = f.querySelector('[type=submit]');
     botao.disabled = true;
     try {
-      await api(`/api/processos/${anotacaoAtual.id}/registro`, { method: 'POST', body: JSON.stringify({ por: estado.usuario, texto: f.texto.value, marcar: marcadosEm(f) }) });
+      const c = anotacaoAtual;
+      await api(`/api/processos/${c.id}/registro`, { method: 'POST', body: JSON.stringify({ por: estado.usuario, texto: f.texto.value, comentario: true, marcar: marcadosEm(f) }) });
       $('#janela-anotacao').close();
-      avisar('Registro salvo');
+      const sgpFalhando = estado.painel && estado.painel.envioSgp && estado.painel.envioSgp.ok === false;
+      avisar(!(c.ocorrencia && c.ocorrencia.numero) ? 'Comentário guardado. Vai para o SGP quando a ocorrência for ligada.'
+        : sgpFalhando ? 'Comentário guardado. O SGP está recusando agora; o sistema tenta de novo sozinho.' : 'Comentário enviado para a ocorrência.');
       await aposAcao();
     } catch (erro) {
       avisar(erro.message, 'erro');
@@ -1497,6 +1552,14 @@
   $('#registro-cancelar').addEventListener('click', () => $('#janela-registro').close());
   $('#form-anotacao').addEventListener('submit', enviarAnotacao);
   $('#anotacao-cancelar').addEventListener('click', () => $('#janela-anotacao').close());
+  $('#anotacao-busca').addEventListener('input', desenharListaAnotacao);
+  $('#anotacao-busca').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault(); // Enter escolhe o primeiro da lista em vez de enviar
+    const primeiro = $('#anotacao-lista .escolher-item');
+    if (primeiro) primeiro.click();
+  });
+  $('#botao-comentar').addEventListener('click', abrirComentarioRapido);
   $('#promessa-cancelar').addEventListener('click', () => $('#janela-promessa').close());
   $('#form-ocorrencia').addEventListener('submit', enviarOcorrencia);
   $('#ocorrencia-cancelar').addEventListener('click', () => $('#janela-ocorrencia').close());
@@ -1568,6 +1631,7 @@
       if (eu.comLogin) estado.usuario = eu.nome;
     } catch { /* segue sem login */ }
     desenharUsuario();
+    $('#botao-comentar').hidden = false;
     try {
       await carregarPainel();
     } catch (erro) {

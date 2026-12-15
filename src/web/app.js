@@ -409,7 +409,7 @@ function criarApp(opcoes) {
         }
         return responderJson(res, 200, await detalhe(processo, hoje));
       }
-      // Anotação livre do financeiro: fica no histórico e vai para a ocorrência sem marcar ninguém.
+      // Anotação/comentário livre do financeiro: fica no histórico e vai para a ocorrência; só marca quem a pessoa escolher.
       if (req.method === 'POST' && (m = url.pathname.match(/^\/api\/processos\/(\d+)\/registro$/))) {
         const corpo = await lerCorpo(req);
         const processo = await repositorio.obter(m[1]);
@@ -425,7 +425,9 @@ function criarApp(opcoes) {
           if (erro instanceof ErroConflito) throw new ErroHttp(409, erro.message);
           throw erro;
         }
-        comentar(processo, { tipo: 'registro', titulo: 'Registro do financeiro', texto, por, data: hoje, marcar: marcadosDe(corpo) });
+        // Comentário pelo botão "Comentar na ocorrência": sai com o nome de quem escreveu no título.
+        const titulo = corpo.comentario === true ? `Comentário de ${por}` : 'Registro do financeiro';
+        comentar(processo, { tipo: 'registro', titulo, texto, por, data: hoje, marcar: marcadosDe(corpo) });
         return responderJson(res, 200, await detalhe(processo, hoje));
       }
       if (req.method === 'POST' && (m = url.pathname.match(/^\/api\/processos\/(\d+)\/promessa$/))) {

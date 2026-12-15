@@ -702,3 +702,24 @@ button.faixa-item:hover { border-color: var(--cor); }
 .aviso-sgp svg { flex-shrink: 0; width: 20px; height: 20px; color: var(--alerta); }
 .aviso-sgp-texto { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .aviso-sgp-texto span { color: var(--texto-2); }
+
+/* ---------- Comentar na ocorrência: botão redondo no canto + escolha do cliente ---------- */
+.botao-flutuante { position: fixed; right: 24px; bottom: 24px; z-index: 40; width: 56px; height: 56px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer; color: #fff;
+  background: linear-gradient(135deg, var(--marca), color-mix(in srgb, var(--marca) 60%, var(--marca-2))); box-shadow: 0 10px 28px rgba(124, 108, 255, .45); transition: transform .12s, filter .15s; }
+.botao-flutuante:hover { filter: brightness(1.1); transform: translateY(-2px); }
+.botao-flutuante:active { transform: scale(.96); }
+.botao-flutuante:focus-visible { outline: 3px solid var(--marca-texto); outline-offset: 3px; }
+.botao-flutuante svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.botao-flutuante[hidden] { display: none; }
+.escolher-lista { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow: auto; margin-top: 8px; }
+.escolher-item, .cliente-escolhido { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--linha); background: var(--superficie-2); color: var(--texto); text-align: left; }
+.escolher-item { cursor: pointer; }
+.escolher-item:hover, .escolher-item:focus-visible { border-color: var(--marca); background: var(--marca-suave); }
+.cliente-escolhido { border-color: var(--marca); }
+.cliente-escolhido[hidden], .escolher-cliente[hidden], .nota-sem-ocorrencia[hidden] { display: none; }
+.ce-texto { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.ce-texto strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ce-texto span { font-size: 11px; color: var(--texto-3); }
+.escolher-vazio { font-size: 12px; color: var(--texto-3); padding: 6px 2px; }
+.nota-sem-ocorrencia { margin: 0; font-size: 12px; color: var(--alerta); }
+@media (max-width: 520px) { .botao-flutuante { right: 16px; bottom: 16px; width: 52px; height: 52px; } }

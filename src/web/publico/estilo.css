@@ -535,6 +535,8 @@ details.historico[open] summary .secao-titulo::after { content: "–"; }
 .selo-mini.aut-negado { background: var(--perigo-suave); color: var(--perigo); }
 .selo-mini.aut-respondido { background: var(--marca-suave); color: var(--marca-texto); }
 .selo-mini.aut-comentou { background: var(--marca-suave); color: var(--marca-texto); }
+.selo-mini.aut-sua-vez { background: var(--contato-suave); color: var(--contato); }
+.selo-dono { margin-left: 8px; vertical-align: middle; }
 .cartao-aut.aut-comentou { border-color: var(--marca); background: var(--marca-suave); }
 .sino-titulo-acao { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .selo-mini.aut-autorizado { background: var(--sucesso-suave); color: var(--sucesso); }

@@ -117,6 +117,20 @@ async function reajustarAgenda({ repositorio, cronograma, hoje }) {
   let ajustadas = 0;
   for (const resumo of await repositorio.listar()) {
     if (resumo.status !== 'ativo') continue;
+    // Etapa que virou de tentativas (17/12: "Retirada de equipamentos" era 30 dias de espera e agora são
+    // 2 tentativas de contato do Miguel): quem estava nela só com a pergunta da espera ganha as tentativas a partir de hoje.
+    const etapaAtual = resumo.etapaAtual && cronograma.etapas.find((e) => e.id === resumo.etapaAtual);
+    if (etapaAtual && etapaAtual.tipo === 'contatos' && !resumo.tarefas.some((t) => t.etapa === etapaAtual.id && t.tipo === 'contato')) {
+      const processo = await repositorio.obter(resumo.id);
+      if (processo && !processo.tarefas.some((t) => t.etapa === etapaAtual.id && (t.tipo === 'contato' || t.promessa))) {
+        const { iniciarEtapa } = require('../cronograma/motor');
+        for (const t of processo.tarefas) if (t.etapa === etapaAtual.id && t.status === 'pendente') Object.assign(t, { status: 'cancelada', canceladaEm: hoje });
+        iniciarEtapa(processo, etapaAtual.id, hoje, cronograma);
+        await repositorio.salvarProcesso(processo);
+        ajustadas++;
+        continue;
+      }
+    }
     const precisa = resumo.tarefas.some((t) => t.status === 'pendente' && (t.tipo === 'decisao' || (t.data >= hoje && !ehDiaUtil(t.data, feriados))));
     if (!precisa) continue;
     const processo = await repositorio.obter(resumo.id);

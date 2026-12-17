@@ -144,8 +144,8 @@
       <span class="sobretitulo" id="decisao-cliente"></span>
       <h3 id="decisao-pergunta"></h3>
       <div class="escolha">
-        <label class="opcao sim"><input type="radio" name="resposta" value="sim" required><span>Sim, regularizou</span></label>
-        <label class="opcao nao"><input type="radio" name="resposta" value="nao" required><span>Não regularizou</span></label>
+        <label class="opcao sim"><input type="radio" name="resposta" value="sim" required><span id="decisao-sim-texto">Sim, regularizou</span></label>
+        <label class="opcao nao"><input type="radio" name="resposta" value="nao" required><span id="decisao-nao-texto">Não regularizou</span></label>
       </div>
       <label class="campo">
         <span id="decisao-rotulo">O que foi feito? Por quê?</span>
@@ -196,8 +196,8 @@
       <h3>O cliente deu retorno?</h3>
       <p class="texto-suave" id="retorno-quando"></p>
       <div class="escolha tres">
-        <label class="opcao sim"><input type="radio" name="tipo" value="regularizou" required><span>Regularizou</span></label>
-        <label class="opcao promessa"><input type="radio" name="tipo" value="promessa" required><span>Fez promessa</span></label>
+        <label class="opcao sim"><input type="radio" name="tipo" value="regularizou" required><span id="retorno-sim-texto">Regularizou</span></label>
+        <label class="opcao promessa" id="retorno-promessa"><input type="radio" name="tipo" value="promessa" required><span>Fez promessa</span></label>
         <label class="opcao outro"><input type="radio" name="tipo" value="outro" required><span>Outro retorno</span></label>
       </div>
       <label class="campo" id="retorno-campo">

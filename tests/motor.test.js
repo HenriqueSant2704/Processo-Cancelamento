@@ -65,7 +65,11 @@ test('fluxo completo até o cancelamento', () => {
   assert.strictEqual(p.etapaAtual, 'cancelamento');
   concluirTodas(p, 'acao', '2026-12-11');
   assert.strictEqual(p.etapaAtual, 'retirada-equipamentos');
-  assert.deepStrictEqual(datas(p, 'decisao'), ['2027-01-11']); // 30 dias (10/01 é domingo -> segunda)
+  // 2 tentativas de contato do Miguel para retirar (dia sim, dia não) e a pergunta "foi retirado?" no dia útil seguinte.
+  assert.deepStrictEqual(datas(p, 'contato'), ['2026-12-11', '2026-12-15']);
+  assert.deepStrictEqual(datas(p, 'decisao'), ['2026-12-16']);
+  assert.deepStrictEqual(p.avisoResponsavel && [p.avisoResponsavel.etapa, p.avisoResponsavel.sgp], ['retirada-equipamentos', 'miguel_santana']);
+  concluirTodas(p, 'contato', '2026-12-15');
   decidir(p, 'nao', '2027-01-11');
 
   assert.strictEqual(p.etapaAtual, 'indenizacao');

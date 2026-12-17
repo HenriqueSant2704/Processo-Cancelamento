@@ -60,7 +60,8 @@ const CENARIOS = [
   { nome: 'Eduardo Souza', simular: false, criterio: (p, hoje) => p.tarefas.some((t) => t.data < hoje) && p.tarefas.some((t) => t.data <= hoje && t.tipo === 'contato' && t.descricao.includes('2ª')) },
   // Sem tarefa hoje (aparecem em "Todos os clientes").
   { nome: 'Camila Ferreira', criterio: (p, hoje) => p.etapaAtual === 'aguardo-negativado' && p.tarefas.every((t) => t.status !== 'pendente' || t.data > adicionarDias(hoje, 5)) },
-  { nome: 'Thiago Barbosa', criterio: (p, hoje) => p.etapaAtual === 'retirada-equipamentos' && p.tarefas.every((t) => t.status !== 'pendente' || t.data > hoje) },
+  // Passo do Miguel: 2ª tentativa de contato para retirar os equipamentos.
+  { nome: 'Thiago Barbosa', criterio: temHoje('retirada-equipamentos', 'contato', '2ª') },
 ];
 
 function semear(arquivo, hoje) {

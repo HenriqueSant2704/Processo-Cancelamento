@@ -9,17 +9,23 @@ const porData = (a, b) => a.data.localeCompare(b.data) || a.id.localeCompare(b.i
 
 // Passos de cada etapa, para a tela "Etapas" (ex.: "2ª mensagem", "Regularizou?").
 function passosDaEtapa(etapa) {
+  const r = etapa.rotulos || {};
   if (etapa.tipo === 'contatos') {
-    return [...Array.from({ length: etapa.tentativas }, (_, i) => ({ id: `msg-${i + 1}`, nome: `${i + 1}ª mensagem` })), { id: 'retorno', nome: 'Aguardando retorno' }, { id: 'promessa', nome: 'Promessa de pagamento' }, { id: 'decisao', nome: 'Regularizou?' }];
+    return [
+      ...Array.from({ length: etapa.tentativas }, (_, i) => ({ id: `msg-${i + 1}`, nome: `${i + 1}ª ${r.tentativa || 'mensagem'}` })),
+      { id: 'retorno', nome: 'Aguardando retorno' },
+      ...(r.semPromessa ? [] : [{ id: 'promessa', nome: 'Promessa de pagamento' }]),
+      { id: 'decisao', nome: r.decisao || 'Regularizou?' },
+    ];
   }
-  if (etapa.tipo === 'aguardo') return [{ id: 'espera', nome: 'Em espera' }, { id: 'decisao', nome: 'Regularizou?' }];
+  if (etapa.tipo === 'aguardo') return [{ id: 'espera', nome: 'Em espera' }, { id: 'decisao', nome: r.decisao || 'Regularizou?' }];
   return [{ id: 'acoes', nome: 'Ações no SGP' }];
 }
 
 function mapaEtapas(cronograma) {
   return cronograma.etapas
     .filter((e) => e.tipo !== 'final')
-    .map((e) => ({ id: e.id, nome: e.nome, fase: e.fase, faseIndice: cronograma.fases.indexOf(e.fase), passos: passosDaEtapa(e) }));
+    .map((e) => ({ id: e.id, nome: e.nome, fase: e.fase, faseIndice: cronograma.fases.indexOf(e.fase), passos: passosDaEtapa(e), responsavel: e.responsavel ? e.responsavel.nome : null }));
 }
 
 // Em que passo da etapa atual o processo está.
@@ -44,6 +50,21 @@ function passoAtual(processo, etapa, hoje) {
   return pega('acoes');
 }
 
+// Tarefa de uma etapa de outra pessoa (ex.: "Passo do Miguel" nas tentativas de retirada).
+function responsavelDa(cronograma, t) {
+  const e = cronograma.etapas.find((x) => x.id === t.etapa);
+  return e && e.responsavel ? { responsavel: e.responsavel.nome } : {};
+}
+
+// O aviso "sua vez" é desta pessoa? Compara o usuário do SGP ligado ao login e, sem ele, o nome.
+// Sem login (modo demonstração) aparece para todos.
+function ehDoResponsavel(aviso, quem, sgpLogin) {
+  if (!quem && !sgpLogin) return true;
+  if (sgpLogin && aviso.sgp) return String(sgpLogin).toLowerCase() === String(aviso.sgp).toLowerCase();
+  const primeiro = (t) => String(t || '').trim().split(/\s+/)[0].normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+  return Boolean(aviso.nome) && primeiro(quem) === primeiro(aviso.nome);
+}
+
 function visaoProcesso(processo, hoje, cronograma) {
   const etapa = processo.etapaAtual ? obterEtapa(cronograma, processo.etapaAtual) : null;
   // Esperando o supervisor: nada da próxima etapa aparece para fazer.
@@ -64,7 +85,7 @@ function visaoProcesso(processo, hoje, cronograma) {
     resultado: processo.resultado,
     finalizadoEm: processo.finalizadoEm || null,
     financeiro: processo.financeiro || null,
-    etapa: etapa ? { id: etapa.id, nome: etapa.nome, fase: etapa.fase, tipo: etapa.tipo } : null,
+    etapa: etapa ? { id: etapa.id, nome: etapa.nome, fase: etapa.fase, tipo: etapa.tipo, responsavel: etapa.responsavel ? etapa.responsavel.nome : null, rotulos: etapa.rotulos || null } : null,
     faseIndice: etapa ? cronograma.fases.indexOf(etapa.fase) : -1,
     passo: parado ? { id: `aut-${aut.status}`, nome: NOMES_AUTORIZACAO[aut.status] } : passoAtual(processo, etapa, hoje),
     // Último comentário do supervisor lido na ocorrência (sem a lista interna de lidos).
@@ -75,7 +96,7 @@ function visaoProcesso(processo, hoje, cronograma) {
       feitos: contatos.filter((t) => t.status === 'concluida').length,
       total: contatos.filter((t) => t.status !== 'cancelada').length,
     },
-    paraHoje: pendentes.filter((t) => t.data <= hoje).map((t) => ({ ...t, atrasada: t.data < hoje })),
+    paraHoje: pendentes.filter((t) => t.data <= hoje).map((t) => ({ ...t, atrasada: t.data < hoje, ...responsavelDa(cronograma, t) })),
     proxima: pendentes.find((t) => t.data > hoje) || null,
   };
 }
@@ -87,8 +108,8 @@ function prioridade(v) {
   return 2;
 }
 
-// quem: nome de quem está vendo (cada pessoa tem o seu sino).
-function painel(processos, hoje, cronograma, quem = '') {
+// quem: nome de quem está vendo (cada pessoa tem o seu sino); sgpLogin: usuário do SGP ligado ao login.
+function painel(processos, hoje, cronograma, quem = '', sgpLogin = '') {
   const feriados = cronograma.feriados || [];
   const ativos = processos.filter((p) => p.status === 'ativo');
   const visoes = ativos.map((p) => visaoProcesso(p, hoje, cronograma));
@@ -139,6 +160,13 @@ function painel(processos, hoje, cronograma, quem = '') {
       ...ativos
         .filter((p) => p.supervisor && p.supervisor.ultimo && !vistoPor(p.supervisor, quem) && String(p.supervisor.avisadoEm || '') >= adicionarDias(hoje, -7))
         .map((p) => ({ id: p.id, tipo: 'comentario', cliente: p.cliente.nome, contrato: p.cliente.contrato, status: 'comentou', nome: 'Lucas comentou', resposta: p.supervisor.ultimo, em: p.supervisor.avisadoEm })),
+      // Etapa de outra pessoa que começou (ex.: tentativas de retirada do Miguel): aparece só no sino dela.
+      ...ativos
+        .filter((p) => p.avisoResponsavel && p.avisoResponsavel.etapa === p.etapaAtual && !bloqueada(p) && !vistoPor(p.avisoResponsavel, quem) && ehDoResponsavel(p.avisoResponsavel, quem, sgpLogin))
+        .map((p) => {
+          const etapa = obterEtapa(cronograma, p.etapaAtual);
+          return { id: p.id, tipo: 'responsavel', cliente: p.cliente.nome, contrato: p.cliente.contrato, status: 'sua-vez', nome: 'Sua vez', resposta: { texto: `Chegou na etapa "${etapa.nome}". ${etapa.tipo === 'contatos' ? `Faça as ${etapa.tentativas} tentativas de contato.` : ''}`.trim() }, em: p.avisoResponsavel.em };
+        }),
     ]
       .sort((a, b) => String(b.em).localeCompare(String(a.em))),
   };
@@ -205,4 +233,4 @@ function detalheProcesso(processo, hoje, cronograma) {
   };
 }
 
-module.exports = { mapaEtapas, painel, agendaDoDia, listaProcessos, detalheProcesso, visaoProcesso };
+module.exports = { ehDoResponsavel, mapaEtapas, painel, agendaDoDia, listaProcessos, detalheProcesso, visaoProcesso };

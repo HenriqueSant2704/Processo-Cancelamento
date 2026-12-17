@@ -142,3 +142,6 @@ create index if not exists comentarios_sgp_pendentes on comentarios_sgp (id) whe
 alter table anexos add column if not exists descricao_sgp text;
 alter table anexos add column if not exists erro_sgp text;
 alter table anexos add column if not exists tentativas_sgp integer not null default 0;
+
+-- Etapa de outra pessoa (17/12/2026, ex.: tentativas de retirada do Miguel): { etapa, nome, sgp, em, vistoPor: [nomes] }.
+alter table processos add column if not exists aviso_responsavel jsonb;

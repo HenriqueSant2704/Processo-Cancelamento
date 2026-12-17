@@ -168,7 +168,7 @@ function criarApp(opcoes) {
     // (pela sincronização ou pelo botão "Criar no SGP"). Antes ele era descartado sem aviso.
     const numero = processo.ocorrencia && processo.ocorrencia.numero ? processo.ocorrencia.numero : '';
     const marcar = (evento.marcar || []).filter(Boolean); // só quem a pessoa escolheu
-    const contexto = { processo, hoje: hoje(), nomeDestinatario: nomeDe(marcar[0]) };
+    const contexto = { processo, hoje: hoje(), nomeDestinatario: nomeDe(marcar[0]) || evento.nomeDestinatario || '' };
     const html = htmlComentario(evento, contexto);
     const texto = textoComentario(evento, contexto);
     envios.comentario({ processoId: processo.id, numero, html, texto, marcar })
@@ -191,7 +191,7 @@ function criarApp(opcoes) {
       tipo: 'fim-etapa', etapa: anterior.nome, etapaTipo: anterior.tipo, contatos: avisos.length,
       datasAvisos: datas.length > 1 ? `${datas.slice(0, -1).join(', ')} e ${datas[datas.length - 1]}` : datas[0],
       acoes: anterior.tipo === 'acao' ? anterior.acoes : null,
-      resposta: tarefa.resposta, proximaEtapa: nova ? nova.nome : null, resultado: processo.resultado,
+      resposta: tarefa.resposta, proximaEtapa: nova ? nova.nome : null, resultado: processo.resultado, rotulos: anterior.rotulos,
       por, data: hoje(), observacao: tarefa.observacao,
       mensagem, titulo: `Etapa encerrada: ${anterior.nome}`,
       marcar,
@@ -203,7 +203,9 @@ function criarApp(opcoes) {
     const nova = processo.etapaAtual ? obterEtapa(cronograma, processo.etapaAtual) : null;
     if (!nova) return;
     const afazer = processo.tarefas.filter((t) => t.etapa === nova.id && t.status === 'pendente');
-    comentar(processo, { tipo: 'inicio-etapa', etapa: nova.nome, tarefas: afazer, por, data: hoje(), marcar: [] });
+    // Etapa de outra pessoa (ex.: tentativas de retirada do Miguel): o comentário marca essa pessoa no SGP.
+    const marcar = nova.responsavel && nova.responsavel.sgp ? [nova.responsavel.sgp] : [];
+    comentar(processo, { tipo: 'inicio-etapa', etapa: nova.nome, tarefas: afazer, por, data: hoje(), marcar, nomeDestinatario: nova.responsavel ? nova.responsavel.nome : '' });
   };
   // A leitura automática (servidor) achou "autorizado": comenta o início da etapa para a Jéssica.
   if (typeof opcoes.registrarAoAutorizar === 'function') {
@@ -335,7 +337,7 @@ function criarApp(opcoes) {
       if (req.method === 'GET' && url.pathname === '/api/painel') {
         const quem = usuario ? usuario.nome : (url.searchParams.get('para') || '').trim().slice(0, 80);
         const leitura = typeof opcoes.statusLeituraLucas === 'function' ? opcoes.statusLeituraLucas() : null;
-        return responderJson(res, 200, { ...visao.painel(await repositorio.listar(), hoje, cronograma, quem), leituraLucas: leitura, envioSgp: statusEnvios(), modoDemo, hojeReal: hojeISO() });
+        return responderJson(res, 200, { ...visao.painel(await repositorio.listar(), hoje, cronograma, quem, usuario && usuario.sgpLogin ? usuario.sgpLogin : ''), leituraLucas: leitura, envioSgp: statusEnvios(), modoDemo, hojeReal: hojeISO() });
       }
       // "Tentar de novo": reenvia já o que está guardado esperando o SGP.
       if (req.method === 'POST' && url.pathname === '/api/sgp/reenviar') {
@@ -381,7 +383,7 @@ function criarApp(opcoes) {
         const corpo = await lerCorpo(req);
         const processo = await repositorio.obter(m[1]);
         if (!processo) throw new ErroHttp(404, 'Processo não encontrado.');
-        if (!processo.autorizacao && !(corpo.acao === 'visto' && processo.supervisor)) throw new ErroHttp(400, 'Este cliente não está aguardando autorização.');
+        if (!processo.autorizacao && !(corpo.acao === 'visto' && (processo.supervisor || processo.avisoResponsavel))) throw new ErroHttp(400, 'Este cliente não está aguardando autorização.');
         const por = usuario ? usuario.nome : (typeof corpo.por === 'string' ? corpo.por.trim().slice(0, 80) : '');
         if (!por) throw new ErroHttp(400, 'Informe quem está registrando.');
         const observacao = typeof corpo.observacao === 'string' ? corpo.observacao.trim().slice(0, 1000) : '';
@@ -394,6 +396,7 @@ function criarApp(opcoes) {
           // Visto só para quem abriu: o aviso continua no sino das outras pessoas.
           marcarVisto(processo.autorizacao, por);
           marcarVisto(processo.supervisor, por);
+          marcarVisto(processo.avisoResponsavel, por);
         } else {
           throw new ErroHttp(400, 'Ação de autorização inválida.');
         }
@@ -542,7 +545,7 @@ function criarApp(opcoes) {
           const marcar = marcadosDe(corpo);
           const eventoTarefa = registro && tarefa.tipo !== 'decisao' && tarefa.observacao
             ? { tipo: 'registro', titulo: `Registro: ${tarefa.descricao}`, texto: tarefa.observacao, por: tarefa.concluidaPor, data: hoje, marcar }
-            : { tipo: 'tarefa', tarefa, por: tarefa.concluidaPor, data: hoje, observacao: tarefa.observacao, mensagem, titulo: tarefa.descricao, marcar };
+            : { tipo: 'tarefa', tarefa, por: tarefa.concluidaPor, data: hoje, observacao: tarefa.observacao, mensagem, titulo: tarefa.descricao, marcar, rotulos: (obterEtapa(cronograma, tarefa.etapa) || {}).rotulos };
           if (trocouEtapa) {
             // "Não regularizou" e há próxima etapa: espera a autorização do supervisor antes de começar.
             if (opcoes.exigirAutorizacao && tarefa.resposta === 'nao' && processo.status === 'ativo' && processo.etapaAtual) {
@@ -555,7 +558,7 @@ function criarApp(opcoes) {
             avisarTrocaDeEtapa(processo, { etapaAnteriorId: tarefa.etapa, tarefa, por: tarefa.concluidaPor, mensagem: registro ? '' : mensagem, marcar: registro ? [] : marcar });
           } else {
             comentar(processo, tarefa.tipo === 'decisao'
-              ? { tipo: 'decisao', resposta: tarefa.resposta, promessa: Boolean(tarefa.promessa), por: tarefa.concluidaPor, data: hoje, observacao: tarefa.observacao, mensagem, marcar, titulo: tarefa.resposta === 'sim' ? 'Cliente regularizado' : 'Atualização do cliente' }
+              ? { tipo: 'decisao', resposta: tarefa.resposta, promessa: Boolean(tarefa.promessa), por: tarefa.concluidaPor, data: hoje, observacao: tarefa.observacao, mensagem, marcar, rotulos: (obterEtapa(cronograma, tarefa.etapa) || {}).rotulos, titulo: tarefa.resposta === 'sim' ? 'Cliente regularizado' : 'Atualização do cliente' }
               : eventoTarefa);
           }
           for (const arq of typeof repositorio.salvarAnexo === 'function' ? arquivos : []) {

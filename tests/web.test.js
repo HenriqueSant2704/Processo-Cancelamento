@@ -291,3 +291,59 @@ test('botão "Comentar na ocorrência": comentário com o nome de quem escreveu 
   assert.match(comentarios[0].texto, /Comentário de Jéssica/);
   assert.match(comentarios[0].texto, /mais 5 dias/);
 });
+
+test('retirada de equipamentos: passo do Miguel com 2 tentativas, aviso no sino dele e marcação no SGP', async (t) => {
+  const { criarProcesso, posicionar } = require('../src/cronograma/motor');
+  const repositorio = new RepositorioJson(null);
+  const cronograma = carregarCronograma();
+  const p = criarProcesso({ id: '1', cliente: { id: '50', nome: 'Cliente', contrato: '50' }, bloqueadoEm: '2026-11-15', inicio: '2026-11-16', cronograma });
+  posicionar(p, { etapaId: 'cancelamento', por: 'Jessica', data: '2026-12-14' }, cronograma);
+  p.ocorrencia = { numero: '999' };
+  await repositorio.salvarProcesso(p);
+  const comentarios = [];
+  const { chamar } = subir(t, { repositorio, modoDemo: true, supervisorSgp: 'admin', comentarOcorrenciaSgp: async (c) => { comentarios.push(c); } });
+  const d = '?data=2026-12-14';
+
+  // A Jéssica termina o cancelamento: o processo chega no passo do Miguel.
+  let ficha;
+  for (const tarefa of p.tarefas.filter((x) => x.etapa === 'cancelamento' && x.status === 'pendente')) {
+    ficha = (await chamar(`/api/tarefas/${tarefa.id}/concluir${d}`, { por: 'Jessica' })).json;
+  }
+  assert.strictEqual(ficha.etapa.id, 'retirada-equipamentos');
+  assert.strictEqual(ficha.etapa.responsavel, 'Miguel');
+  const tentativas = ficha.tarefas.filter((x) => x.etapa === 'retirada-equipamentos' && x.status === 'pendente');
+  assert.deepStrictEqual(tentativas.map((x) => [x.tipo, x.data]), [['contato', '2026-12-14'], ['contato', '2026-12-16'], ['decisao', '2026-12-17']]);
+  assert.match(tentativas[0].descricao, /Tentativa de contato para retirar os equipamentos \(1ª de 2\)/);
+  assert.strictEqual(ficha.paraHoje[0].responsavel, 'Miguel');
+
+  // Comentário de início da etapa marca o Miguel no SGP.
+  await new Promise((r) => setTimeout(r, 30));
+  const inicio = comentarios.find((c) => /Nova etapa: Retirada de equipamentos/.test(c.texto));
+  assert.ok(inicio, 'comentou o início da etapa');
+  assert.deepStrictEqual(inicio.marcar, ['miguel_santana']);
+  assert.match(inicio.texto, /Olá, Miguel!/);
+  assert.match(inicio.texto, /1ª de 2/);
+
+  // Sino: aparece para o Miguel, não para a Jéssica; some depois que ele abre.
+  const sino = async (quem) => (await chamar(`/api/painel${d}&para=${encodeURIComponent(quem)}`)).json.notificacoes.filter((n) => n.tipo === 'responsavel');
+  assert.strictEqual((await sino('Miguel Santana')).length, 1);
+  assert.strictEqual((await sino('Jéssica')).length, 0);
+  assert.strictEqual((await chamar(`/api/processos/1/autorizacao${d}`, { por: 'Miguel Santana', acao: 'visto' })).status, 200);
+  assert.strictEqual((await sino('Miguel Santana')).length, 0);
+
+  // Sem promessa de pagamento nesta etapa.
+  assert.strictEqual((await chamar(`/api/processos/1/promessa${d}`, { por: 'Miguel', dataPromessa: '2026-12-20' })).status, 400);
+
+  // As 2 tentativas e o "não foi retirado": comentários com o texto da retirada.
+  comentarios.length = 0;
+  await chamar(`/api/tarefas/${tentativas[0].id}/concluir${d}`, { por: 'Miguel' });
+  await chamar(`/api/tarefas/${tentativas[1].id}/concluir?data=2026-12-16`, { por: 'Miguel' });
+  const fim = (await chamar(`/api/tarefas/${tentativas[2].id}/concluir?data=2026-12-17`, { por: 'Miguel', resposta: 'nao', observacao: 'Não atendeu nas 2 tentativas', marcar: ['admin'] })).json;
+  assert.strictEqual(fim.etapa.id, 'indenizacao');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.match(comentarios[0].texto, /Tentativa de contato feita/);
+  const encerrada = comentarios.find((c) => /Etapa encerrada: Retirada de equipamentos/.test(c.texto));
+  assert.match(encerrada.texto, /Resultado: Não foi retirado/);
+  assert.match(encerrada.texto, /2 tentativas de contato/);
+  assert.deepStrictEqual(encerrada.marcar, ['admin']);
+});

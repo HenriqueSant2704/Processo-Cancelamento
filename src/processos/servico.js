@@ -131,6 +131,20 @@ async function reajustarAgenda({ repositorio, cronograma, hoje }) {
         continue;
       }
     }
+    // Ação que virou aviso ao cliente (17/12: "Enviar notificação de cancelamento ao cliente"): quem já estava
+    // na etapa com ela pendente passa a ter o "Enviei" e o print, como as notificações.
+    const virouAviso = (t) => {
+      if (t.status !== 'pendente' || t.tipo !== 'acao') return false;
+      const e = cronograma.etapas.find((x) => x.id === t.etapa);
+      return Boolean(e && (e.avisosAoCliente || []).includes(t.descricao));
+    };
+    if (resumo.tarefas.some(virouAviso)) {
+      const processo = await repositorio.obter(resumo.id);
+      if (processo && processo.tarefas.some(virouAviso)) {
+        for (const t of processo.tarefas) if (virouAviso(t)) { t.tipo = 'contato'; ajustadas++; }
+        await repositorio.salvarProcesso(processo);
+      }
+    }
     const precisa = resumo.tarefas.some((t) => t.status === 'pendente' && (t.tipo === 'decisao' || (t.data >= hoje && !ehDiaUtil(t.data, feriados))));
     if (!precisa) continue;
     const processo = await repositorio.obter(resumo.id);

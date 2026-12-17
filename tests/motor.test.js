@@ -63,7 +63,11 @@ test('fluxo completo até o cancelamento', () => {
   decidir(p, 'nao', '2026-12-11');
 
   assert.strictEqual(p.etapaAtual, 'cancelamento');
+  // A notificação de cancelamento é um aviso ao cliente (Enviei -> retorno -> Finalizar aviso com print).
+  assert.deepStrictEqual(pendentes(p, 'contato').map((t) => t.descricao), ['Enviar notificação de cancelamento ao cliente']);
   concluirTodas(p, 'acao', '2026-12-11');
+  assert.strictEqual(p.etapaAtual, 'cancelamento'); // falta o aviso
+  concluirTodas(p, 'contato', '2026-12-11');
   assert.strictEqual(p.etapaAtual, 'retirada-equipamentos');
   // 2 tentativas de contato do Miguel para retirar (dia sim, dia não) e a pergunta "foi retirado?" no dia útil seguinte.
   assert.deepStrictEqual(datas(p, 'contato'), ['2026-12-11', '2026-12-15']);

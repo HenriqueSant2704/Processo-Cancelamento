@@ -526,6 +526,8 @@
 
   // Textos da etapa no lugar de "regularizou" (ex.: retirada de equipamentos: "Foi retirado").
   const rotulosDe = (d, t) => (d && d.etapa && t && d.etapa.id === t.etapa && d.etapa.rotulos) || {};
+  // Aviso único dentro de uma etapa de ações (ex.: notificação de cancelamento): sem "regularizou?" nem promessa.
+  const avisoDeAcao = (d, t) => Boolean(t && t.tipo === 'contato' && d && d.etapa && d.etapa.id === t.etapa && d.etapa.tipo !== 'contatos');
   function linhaTarefa(d, t) {
     const enviado = avisoEnviado(t);
     const rot = rotulosDe(d, t);
@@ -544,7 +546,7 @@
     } else if (t.tipo === 'contato' && !enviado) {
       acoes = el('div', { class: 'acoes-tarefa' },
         decisaoDaEtapa(d, t) ? el('button', { class: 'botao sim pequeno-txt', title: rot.sim ? `${rot.sim}: encerra as tentativas` : 'O cliente pagou: encerra os avisos', onclick: () => abrirDecisao(d, decisaoDaEtapa(d, t), 'sim') }, rot.sim || 'Regularizou') : null,
-        rot.semPromessa ? null : el('button', { class: 'botao promessa', title: 'O cliente prometeu pagar numa data', onclick: () => abrirPromessa(d) }, ico('relogio'), 'Promessa'),
+        rot.semPromessa || avisoDeAcao(d, t) ? null : el('button', { class: 'botao promessa', title: 'O cliente prometeu pagar numa data', onclick: () => abrirPromessa(d) }, ico('relogio'), 'Promessa'),
         el('button', { class: 'botao primario', title: 'Marca que o aviso foi enviado agora. Depois o sistema pergunta se o cliente respondeu.', onclick: (e) => marcarEnviado(d, t, e.currentTarget) }, ico('enviar'), 'Enviei'));
     } else if (t.tipo === 'contato') {
       acoes = el('div', { class: 'acoes-tarefa' },
@@ -1031,7 +1033,10 @@
     $('#retorno-quando').textContent = `${t.descricao}, enviado às ${horaDe(t.retorno.enviadoEm)}.`;
     const rot = rotulosDe(d, t);
     $('#retorno-sim-texto').textContent = rot.sim || 'Regularizou';
-    $('#retorno-promessa').hidden = Boolean(rot.semPromessa);
+    const soOutro = avisoDeAcao(d, t);
+    $('#retorno-promessa').hidden = Boolean(rot.semPromessa) || soOutro;
+    $('#retorno-sim').hidden = soOutro;
+    if (soOutro) f.tipo.value = 'outro';
     limparArquivos('retorno');
     prepararMarcar(f);
     efeitoRetorno();

@@ -125,8 +125,9 @@ function iniciarEtapa(processo, etapaId, dataBase, cronograma) {
     processo.avisoResponsavel = { etapa: etapa.id, nome: etapa.responsavel.nome || '', sgp: etapa.responsavel.sgp || '', em: dataBase, vistoPor: [] };
   }
 
+  // Ações que são um aviso ao cliente (avisosAoCliente) viram "contato": Enviei -> retorno -> Finalizar aviso com print.
   for (const acao of etapa.acoes || []) {
-    novaTarefa(processo, { etapa: etapa.id, tipo: 'acao', descricao: acao, data: primeiroDia });
+    novaTarefa(processo, { etapa: etapa.id, tipo: (etapa.avisosAoCliente || []).includes(acao) ? 'contato' : 'acao', descricao: acao, data: primeiroDia });
   }
 
   if (etapa.tipo === 'contatos') {

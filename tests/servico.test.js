@@ -59,3 +59,27 @@ test('sai do processo quem não está mais suspenso e não tem ocorrência abert
   const r2 = await sincronizarTudo({ sgp: { ...sgp, listarOcorrenciasDoFluxoPrincipal: async () => { throw new Error('fora'); } }, repositorio, cronograma, hoje: '2026-11-19' }).catch((e) => e.resultadoParcial);
   assert.strictEqual(r2.retirados, 0);
 });
+
+test('quem já estava na espera de 30 dias da retirada ganha as 2 tentativas do Miguel a partir de hoje', async () => {
+  const { criarProcesso } = require('../src/cronograma/motor');
+  const { reajustarAgenda } = require('../src/processos/servico');
+  const cronograma = carregarCronograma();
+  const repositorio = new RepositorioJson(null);
+  const p = criarProcesso({ id: '7', cliente: { id: '7', nome: 'Antigo', contrato: '7' }, bloqueadoEm: '2026-10-01', inicio: '2026-10-02', cronograma });
+  // Como ficava antes (etapa de espera): só a pergunta, 30 dias depois do cancelamento.
+  for (const t of p.tarefas) Object.assign(t, { status: 'concluida', concluidaEm: '2026-12-01', concluidaPor: 'Jessica' });
+  p.etapaAtual = 'retirada-equipamentos';
+  p.tarefas.push({ id: '7.99', etapa: 'retirada-equipamentos', tipo: 'decisao', descricao: 'Os equipamentos foram devolvidos ou retirados?', data: '2027-01-04', status: 'pendente' });
+  await repositorio.salvarProcesso(p);
+
+  await reajustarAgenda({ repositorio, cronograma, hoje: '2026-12-17' });
+  const depois = await repositorio.obter('7');
+  const pend = depois.tarefas.filter((t) => t.etapa === 'retirada-equipamentos' && t.status === 'pendente');
+  assert.deepStrictEqual(pend.map((t) => [t.tipo, t.data]), [['contato', '2026-12-17'], ['contato', '2026-12-21'], ['decisao', '2026-12-22']]);
+  assert.strictEqual(depois.tarefas.find((t) => t.id === '7.99').status, 'cancelada');
+  assert.strictEqual(depois.avisoResponsavel.sgp, 'miguel_santana');
+
+  // Rodar de novo não refaz.
+  await reajustarAgenda({ repositorio, cronograma, hoje: '2026-12-18' });
+  assert.strictEqual((await repositorio.obter('7')).tarefas.filter((t) => t.status === 'pendente').length, 3);
+});

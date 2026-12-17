@@ -178,14 +178,22 @@
 
   // ---------- Sino: respostas do Lucas ----------
   function desenharSino() {
-    const lucas = estado.painel.notificacoes || [];
+    const todas = estado.painel.notificacoes || [];
+    const lucas = todas.filter((n) => n.tipo !== 'responsavel');
+    const minhas = todas.filter((n) => n.tipo === 'responsavel');
     const retornos = (estado.painel.clientes || []).filter(deveRetorno);
-    const total = lucas.length + retornos.length;
+    const total = lucas.length + retornos.length + minhas.length;
     $('#sino-total').hidden = !total;
     $('#sino-total').textContent = String(total);
     $('#sino').classList.toggle('tem', total > 0);
     // replaceChildren não abre listas: tudo vai num array "achatado" (senão aparece [object HTMLButtonElement]).
     $('#sino-lista').replaceChildren(...[
+      // Etapas que são suas (ex.: tentativas de retirada do Miguel) e acabaram de chegar.
+      minhas.length ? el('div', { class: 'sino-titulo' }, 'Passos seus') : null,
+      minhas.map((n) => el('button', { class: 'sino-item aut-sua-vez', onclick: () => abrirNotificacao(n) },
+        el('span', { class: 'selo-mini aut-sua-vez' }, n.nome),
+        el('strong', {}, titulo(n.cliente)),
+        n.resposta && n.resposta.texto ? el('span', { class: 'sino-texto' }, n.resposta.texto) : null)),
       el('div', { class: 'sino-titulo' }, 'Teve retorno do cliente?'),
       retornos.length
         ? retornos.map((c) => {
@@ -516,8 +524,11 @@
     if (estado.vista === 'clientes' || matchMedia('(max-width: 900px)').matches) estado.selecionado = null;
   }
 
+  // Textos da etapa no lugar de "regularizou" (ex.: retirada de equipamentos: "Foi retirado").
+  const rotulosDe = (d, t) => (d && d.etapa && t && d.etapa.id === t.etapa && d.etapa.rotulos) || {};
   function linhaTarefa(d, t) {
     const enviado = avisoEnviado(t);
+    const rot = rotulosDe(d, t);
     const perguntar = perguntarRetorno(t);
     const checagens = enviado ? t.retorno.checagens || [] : [];
     const quando = t.atrasada && !enviado
@@ -532,8 +543,8 @@
         el('button', { class: 'botao nao', onclick: () => abrirDecisao(d, t, 'nao') }, ico('x'), 'Não'));
     } else if (t.tipo === 'contato' && !enviado) {
       acoes = el('div', { class: 'acoes-tarefa' },
-        decisaoDaEtapa(d, t) ? el('button', { class: 'botao sim pequeno-txt', title: 'O cliente pagou: encerra os avisos', onclick: () => abrirDecisao(d, decisaoDaEtapa(d, t), 'sim') }, 'Regularizou') : null,
-        el('button', { class: 'botao promessa', title: 'O cliente prometeu pagar numa data', onclick: () => abrirPromessa(d) }, ico('relogio'), 'Promessa'),
+        decisaoDaEtapa(d, t) ? el('button', { class: 'botao sim pequeno-txt', title: rot.sim ? `${rot.sim}: encerra as tentativas` : 'O cliente pagou: encerra os avisos', onclick: () => abrirDecisao(d, decisaoDaEtapa(d, t), 'sim') }, rot.sim || 'Regularizou') : null,
+        rot.semPromessa ? null : el('button', { class: 'botao promessa', title: 'O cliente prometeu pagar numa data', onclick: () => abrirPromessa(d) }, ico('relogio'), 'Promessa'),
         el('button', { class: 'botao primario', title: 'Marca que o aviso foi enviado agora. Depois o sistema pergunta se o cliente respondeu.', onclick: (e) => marcarEnviado(d, t, e.currentTarget) }, ico('enviar'), 'Enviei'));
     } else if (t.tipo === 'contato') {
       acoes = el('div', { class: 'acoes-tarefa' },
@@ -547,7 +558,7 @@
     }
     return el('div', { class: `tarefa ${t.tipo}${t.atrasada && !enviado ? ' atrasada' : ''}${enviado ? ' enviado' : ''}${perguntar ? ' perguntar' : ''}`, 'data-tarefa': t.id },
       el('span', { class: 'icone', html: ICONES[enviado ? 'relogio' : t.tipo] }),
-      el('div', { class: 'tarefa-texto' }, el('strong', {}, t.descricao), quando,
+      el('div', { class: 'tarefa-texto' }, el('strong', {}, t.descricao, t.responsavel ? el('span', { class: 'selo-mini aut-sua-vez selo-dono', title: `Este passo é do ${t.responsavel}` }, `Passo do ${t.responsavel}`) : null), quando,
         checagens.length ? el('ul', { class: 'checagens' }, checagens.map((c) => el('li', { class: c.resultado },
           el('time', {}, horaDe(c.em)), c.resultado === 'retorno' ? c.texto : 'Sem retorno'))) : null),
       acoes);
@@ -638,6 +649,12 @@
         a.status !== 'aguardando' ? acao('pedir', 'Pedir de novo ao Lucas', 'fantasma', 'Mensagem para o Lucas (opcional)') : null) : null);
   }
   // Último comentário do Lucas lido na ocorrência (quando não é resposta a um pedido de autorização).
+  // Abriu a ficha de um passo seu que estava no sino: marca como visto (só para você).
+  function vistoSuaVez(d) {
+    const meu = (estado.painel && estado.painel.notificacoes || []).some((n) => n.tipo === 'responsavel' && n.id === d.id);
+    if (meu && estado.usuario) api(`/api/processos/${d.id}/autorizacao`, { method: 'POST', body: JSON.stringify({ por: estado.usuario, acao: 'visto' }) }).then(() => carregarPainel()).catch(() => {});
+    return null;
+  }
   function cartaoLucas(d) {
     const s = d.supervisor;
     if (!s || !s.ultimo || d.status !== 'ativo') return null;
@@ -749,6 +766,7 @@
             simples.length > 1 ? el('button', { class: 'botao fantasma pequeno botao-todas', onclick: () => feitoComMensagem(d, simples) }, ico('checks'), `Marcar as ${simples.length} ações como feitas`) : null)) : null,
         cartaoAutorizacao(d),
         cartaoLucas(d),
+        vistoSuaVez(d),
         numeros,
         el('section', {}, el('div', { class: 'secao-titulo' }, el('span', {}, 'Etapas do processo')), etapas),
         el('div', { class: 'ficha-colunas' },
@@ -1011,6 +1029,9 @@
     f.reset();
     $('#retorno-cliente').textContent = `${titulo(d.cliente.nome)} · contrato #${d.cliente.contrato}`;
     $('#retorno-quando').textContent = `${t.descricao}, enviado às ${horaDe(t.retorno.enviadoEm)}.`;
+    const rot = rotulosDe(d, t);
+    $('#retorno-sim-texto').textContent = rot.sim || 'Regularizou';
+    $('#retorno-promessa').hidden = Boolean(rot.semPromessa);
     limparArquivos('retorno');
     prepararMarcar(f);
     efeitoRetorno();
@@ -1018,8 +1039,9 @@
   }
   function efeitoRetorno() {
     const tipo = $('#form-retorno').tipo.value;
+    const rot = retornoAtual ? rotulosDe(retornoAtual.d, retornoAtual.t) : {};
     $('#retorno-efeito').textContent = {
-      regularizou: 'Registra o retorno com a prova e abre a confirmação de regularização: os avisos desta etapa se encerram.',
+      regularizou: rot.sim ? `Registra o retorno com a prova e abre a confirmação "${rot.sim}": as tentativas desta etapa se encerram.` : 'Registra o retorno com a prova e abre a confirmação de regularização: os avisos desta etapa se encerram.',
       promessa: 'Registra o retorno com a prova e abre a promessa de pagamento: os próximos avisos ficam pausados até a data.',
       outro: 'Fica anotado aqui e na ocorrência, com a prova. O aviso continua aberto: finalize quando terminar as tentativas.',
     }[tipo] || '';
@@ -1031,7 +1053,7 @@
     const { d, t } = retornoAtual;
     if (!ARQUIVOS.retorno.lista.length) { avisar('Anexe a prova do retorno (print da conversa ou PDF).', 'erro'); $('#retorno-alvo').focus(); return; }
     const tipo = f.tipo.value;
-    const rotulo = { regularizou: 'Regularizou', promessa: 'Fez promessa', outro: 'Retorno' }[tipo];
+    const rotulo = { regularizou: rotulosDe(d, t).sim || 'Regularizou', promessa: 'Fez promessa', outro: 'Retorno' }[tipo];
     const botao = f.querySelector('[type=submit]');
     botao.disabled = true;
     try {
@@ -1295,6 +1317,9 @@
     prepararMarcar(f);
     $('#decisao-cliente').textContent = titulo(d.cliente.nome);
     $('#decisao-pergunta').textContent = tarefa.descricao;
+    decisaoAtual.rot = rotulosDe(d, tarefa);
+    $('#decisao-sim-texto').textContent = decisaoAtual.rot.sim || 'Sim, regularizou';
+    $('#decisao-nao-texto').textContent = decisaoAtual.rot.nao || 'Não regularizou';
     efeitoDecisao();
     $('#janela-decisao').showModal();
     f.observacao.focus();
@@ -1305,6 +1330,12 @@
     // Mensagem pronta do sim/não (troca junto com a resposta enquanto a pessoa não editou).
     if (e && e.target === f.mensagem) decisaoAtual.editado = true;
     else if (!decisaoAtual.editado) { const m = ((decisaoAtual.d.modelos || {})[decisaoAtual.tarefa.id]) || {}; f.mensagem.value = m[r] || ''; }
+    const rot = decisaoAtual.rot || {};
+    if (rot.sim) {
+      $('#decisao-rotulo').textContent = r === 'sim' ? 'Como foi a retirada? (data, quem retirou, o que voltou...)' : 'O que foi feito nas tentativas e por que não foi retirado?';
+      $('#decisao-efeito').textContent = r === 'sim' ? 'O processo segue para a próxima etapa.' : r === 'nao' ? 'O processo avança para a próxima etapa (depois da autorização do Lucas).' : '';
+      return;
+    }
     $('#decisao-rotulo').textContent = r === 'sim' ? 'Como regularizou? (forma de pagamento, data...)' : 'O que foi feito e por que não regularizou?';
     $('#decisao-efeito').textContent = r === 'sim' ? 'O processo segue para a liberação do serviço e o encerramento.' : r === 'nao' ? 'O processo avança para a próxima etapa e as novas datas são geradas.' : '';
   }
@@ -1317,7 +1348,7 @@
     try {
       await api(`/api/tarefas/${decisaoAtual.tarefa.id}/concluir`, { method: 'POST', body: JSON.stringify({ por: estado.usuario, resposta: f.resposta.value, observacao: f.observacao.value, mensagem: f.mensagem.value, marcar: marcadosEm(f) }) });
       $('#janela-decisao').close();
-      avisar(f.resposta.value === 'sim' ? 'Regularização registrada' : 'Registrado. Próxima etapa agendada');
+      avisar(decisaoAtual.rot && decisaoAtual.rot.sim ? 'Registrado' : f.resposta.value === 'sim' ? 'Regularização registrada' : 'Registrado. Próxima etapa agendada');
       await aposAcao();
     } catch (erro) {
       avisar(erro.message, 'erro');

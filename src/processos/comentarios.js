@@ -46,7 +46,7 @@ function htmlComentario(evento, { processo = null, hoje = null, nomeDestinatario
     case 'tarefa': {
       const t = evento.tarefa;
       if (t.tipo === 'contato') {
-        partes.push(paragrafo(`<b>[Têmis] Notificação enviada ao cliente</b>`), cliente,
+        partes.push(paragrafo(`<b>[Têmis] ${evento.rotulos ? 'Tentativa de contato feita' : 'Notificação enviada ao cliente'}</b>`), cliente,
           paragrafo(`Feito: <b>${esc(t.descricao)}</b>.`));
       } else {
         partes.push(paragrafo(`<b>[Têmis] Ação concluída</b>`), cliente, paragrafo(`<b>${esc(t.descricao)}</b>: feito.`));
@@ -59,7 +59,9 @@ function htmlComentario(evento, { processo = null, hoje = null, nomeDestinatario
         partes.push(paragrafo(evento.resposta === 'sim' ? '<b>[Têmis] Promessa de pagamento cumprida</b>' : '<b>[Têmis] Promessa de pagamento não cumprida</b>'), cliente,
           paragrafo(evento.resposta === 'sim' ? 'O cliente pagou na data combinada.' : 'O cliente não pagou na data combinada. As notificações foram retomadas a partir de hoje.'));
       } else {
-        partes.push(paragrafo(`<b>[Têmis] ${evento.resposta === 'sim' ? 'Cliente regularizado' : 'Cliente não regularizou'}</b>`), cliente);
+        const r = evento.rotulos || {};
+        const titulo = evento.resposta === 'sim' ? r.sim || 'Cliente regularizado' : r.nao || 'Cliente não regularizou';
+        partes.push(paragrafo(`<b>[Têmis] ${esc(titulo)}</b>`), cliente);
       }
       partes.push(blocoObs(evento));
       break;
@@ -79,7 +81,8 @@ function htmlComentario(evento, { processo = null, hoje = null, nomeDestinatario
       const tentativas = evento.etapaTipo === 'contatos' && evento.contatos
         ? ` Foram feitas <b>${plural(evento.contatos, 'tentativa', 'tentativas')} de contato</b>${evento.datasAvisos ? ` (${esc(evento.datasAvisos)})` : ''}.`
         : '';
-      if (evento.resposta === 'sim') partes.push(paragrafo(`Resultado: o cliente <b>regularizou</b> as pendências.${tentativas}`));
+      if (evento.rotulos && evento.rotulos.sim && ['sim', 'nao'].includes(evento.resposta)) partes.push(paragrafo(`Resultado: <b>${esc(evento.resposta === 'sim' ? evento.rotulos.sim : evento.rotulos.nao)}</b>.${tentativas}`));
+      else if (evento.resposta === 'sim') partes.push(paragrafo(`Resultado: o cliente <b>regularizou</b> as pendências.${tentativas}`));
       else if (evento.resposta === 'nao') partes.push(paragrafo(`Resultado: o cliente <b>não regularizou</b> as pendências.${tentativas}`));
       else partes.push(paragrafo(`Todas as ações da etapa foram concluídas.${evento.acoes && evento.acoes.length ? `<br>${evento.acoes.map((a) => `- ${esc(a)}`).join('<br>')}` : ''}`));
       partes.push(blocoObs(evento));

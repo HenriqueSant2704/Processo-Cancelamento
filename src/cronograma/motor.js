@@ -84,6 +84,7 @@ function registrarPromessa(processo, { dataPromessa, por, data, observacao }, cr
   if (dataPromessa < data) throw new Error('A data da promessa não pode ser no passado.');
   const etapa = obterEtapa(cronograma, processo.etapaAtual);
   if (etapa.tipo !== 'contatos') throw new Error('Promessa de pagamento só pode ser registrada durante os avisos.');
+  if (etapa.rotulos && etapa.rotulos.semPromessa) throw new Error(`A etapa "${etapa.nome}" não tem promessa de pagamento.`);
   const feriados = cronograma.feriados || [];
 
   // Pausa só os avisos e a pergunta; ações (ex.: abrir ocorrência) continuam pendentes.
@@ -119,6 +120,10 @@ function iniciarEtapa(processo, etapaId, dataBase, cronograma) {
 
   processo.etapaAtual = etapa.id;
   registrar(processo, { data: dataBase, por: 'sistema', evento: 'etapa-iniciada', detalhes: etapa.nome });
+  // Etapa de outra pessoa (ex.: tentativas de retirada do Miguel): aviso no sino dela até abrir a ficha.
+  if (etapa.responsavel) {
+    processo.avisoResponsavel = { etapa: etapa.id, nome: etapa.responsavel.nome || '', sgp: etapa.responsavel.sgp || '', em: dataBase, vistoPor: [] };
+  }
 
   for (const acao of etapa.acoes || []) {
     novaTarefa(processo, { etapa: etapa.id, tipo: 'acao', descricao: acao, data: primeiroDia });

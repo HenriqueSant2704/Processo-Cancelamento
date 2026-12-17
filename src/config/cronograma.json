@@ -8,7 +8,9 @@
     "ocorrenciaSgp: a ação indicada ganha o botão \"Criar no SGP\", que abre uma ocorrência do tipo informado (nome igual ao do SGP).",
     "avisarSgp: quando a ação fica pendente, o sistema comenta UMA vez na ocorrência do contrato marcando a pessoa (\"para\": os = SGP_RESPONSAVEL_OS).",
     "anexoObrigatorio: ações que só podem ser marcadas como feitas com um arquivo anexado (print ou PDF), que vai para a ocorrência no SGP.",
-    "exigePendente: a etapa só termina (última ação feita) se a ocorrência estiver Pendente no SGP. A Jéssica coloca Pendente depois de negativar/cancelar e avisar o Lucas."
+    "exigePendente: a etapa só termina (última ação feita) se a ocorrência estiver Pendente no SGP. A Jéssica coloca Pendente depois de negativar/cancelar e avisar o Lucas.",
+    "responsavel: etapa que é de outra pessoa (ex.: Miguel na retirada de equipamentos). Quando ela começa, o sistema avisa essa pessoa no sino do Têmis e marca o usuário do SGP (\"sgp\") no comentário de início da etapa na ocorrência.",
+    "rotulos: textos da etapa na tela no lugar de \"regularizou\" (decisao, sim, nao, tentativa); semPromessa esconde a promessa de pagamento."
   ],
   "feriados": [],
   "retorno": {
@@ -151,10 +153,25 @@
       "id": "retirada-equipamentos",
       "nome": "Retirada de equipamentos",
       "fase": "Equipamentos",
-      "tipo": "aguardo",
-      "dias": 30,
+      "tipo": "contatos",
+      "acoes": [],
+      "mensagem": "Tentativa de contato para retirar os equipamentos",
+      "tentativas": 2,
+      "intervaloDiasUteis": 2,
+      "responsavel": {
+        "nome": "Miguel",
+        "sgp": "miguel_santana"
+      },
+      "rotulos": {
+        "tentativa": "tentativa",
+        "decisao": "Foi retirado?",
+        "sim": "Foi retirado",
+        "nao": "Não foi retirado",
+        "semPromessa": true
+      },
       "decisao": {
-        "pergunta": "Os equipamentos foram devolvidos ou retirados?",
+        "pergunta": "Depois das 2 tentativas de contato: os equipamentos foram retirados ou devolvidos?",
+        "diasUteisAposUltimoContato": 1,
         "sim": "abertura-pos-cancelamento",
         "nao": "indenizacao"
       }

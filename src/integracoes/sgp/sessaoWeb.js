@@ -1,7 +1,8 @@
 // Comentário na ocorrência pela rota da TELA do SGP, entrando com um usuário próprio da
 // integração (a API com token não tem rota de comentário em ocorrência sem OS).
 //   Login:      GET/POST {origem}/accounts/login/   (username, password, csrf do cookie)
-//   Comentário: POST {origem}/crm/atendimento/ocorrencia/{id_ocorrencia}/comentario/
+//   Comentário: POST {origem}/admin/crm/atendimento/ocorrencia/{id_ocorrencia}/comentario/
+//               (até dez/2026 era /crm/...; em 18/12 o SGP passou a redirecionar 307 para /admin/crm/...)
 //               campos: comentario (HTML), publico=0, notificacao_usuarios (IDs dos usuários marcados)
 // Usuário e senha vêm só do ambiente (SGP_USUARIO_INTEGRACAO / SGP_SENHA_INTEGRACAO).
 // Nunca escreve senha, cookies ou tokens em log ou mensagem de erro.
@@ -51,7 +52,7 @@ function criarSessaoWeb({ origem, usuario, senha, buscar = fetch, tempoLimiteMs 
 
   // usuariosIds: IDs do SGP de quem deve ser marcado ("Usuários notificados").
   async function comentar({ ocorrenciaId, texto, html, usuariosIds = [] }) {
-    const rotaPadrao = `${origem}/crm/atendimento/ocorrencia/${encodeURIComponent(ocorrenciaId)}/comentario/`;
+    const rotaPadrao = `${origem}/admin/crm/atendimento/ocorrencia/${encodeURIComponent(ocorrenciaId)}/comentario/`;
     let rota = rotaPadrao;
     let jaReentrou = false;
     for (let tentativa = 1; tentativa <= 3; tentativa++) {

@@ -175,3 +175,37 @@ test('ação em cliente ainda sem ocorrência: o comentário fica guardado e sai
   assert.strictEqual(comentados.length, 1);
   assert.strictEqual(comentados[0].numero, '1234');
 });
+
+// Sessão web: o SGP responde 307 ao comentário.
+function sgpFalso(respostaComentario) {
+  const chamadas = [];
+  const buscar = async (url, op = {}) => {
+    chamadas.push({ url, metodo: op.method || 'GET' });
+    const cab = new Headers();
+    if (url.endsWith('/accounts/login/')) {
+      cab.append('set-cookie', 'csrftoken=abc; Path=/');
+      if (op.method === 'POST') { cab.append('set-cookie', 'sessionid=s1; Path=/'); cab.set('location', '/admin/'); return new Response(null, { status: 302, headers: cab }); }
+      return new Response('<form></form>', { status: 200, headers: cab });
+    }
+    return respostaComentario(url, chamadas);
+  };
+  return { buscar, chamadas };
+}
+
+test('comentário: 307 para outro caminho do SGP repete o POST lá', async () => {
+  const { buscar, chamadas } = sgpFalso((url) => {
+    if (url.includes('/crm/atendimento/')) return new Response(null, { status: 307, headers: { location: '/novo/ocorrencia/9/comentario/' } });
+    return new Response(JSON.stringify({ id: 77 }), { status: 200 });
+  });
+  const sessao = criarSessaoWeb({ origem: 'https://sgp.exemplo', usuario: 'u', senha: 's', buscar });
+  const r = await sessao.comentar({ ocorrenciaId: 9, texto: 'oi' });
+  assert.strictEqual(r.comentarioId, 77);
+  assert.strictEqual(chamadas.filter((c) => c.metodo === 'POST' && c.url.includes('/novo/')).length, 1);
+});
+
+test('comentário: 307 para o login entra de novo e, se insistir, diz para onde o SGP mandou', async () => {
+  const { buscar, chamadas } = sgpFalso(() => new Response(null, { status: 307, headers: { location: '/accounts/login/?next=/crm/' } }));
+  const sessao = criarSessaoWeb({ origem: 'https://sgp.exemplo', usuario: 'u', senha: 's', buscar });
+  await assert.rejects(sessao.comentar({ ocorrenciaId: 9, texto: 'oi' }), /HTTP 307, mandou para \/accounts\/login\//);
+  assert.strictEqual(chamadas.filter((c) => c.metodo === 'POST' && c.url.endsWith('/accounts/login/')).length, 2);
+});

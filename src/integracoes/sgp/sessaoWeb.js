@@ -1,7 +1,8 @@
 // Comentário na ocorrência pela rota da TELA do SGP, entrando com um usuário próprio da
 // integração (a API com token não tem rota de comentário em ocorrência sem OS).
 //   Login:      GET/POST {origem}/accounts/login/   (username, password, csrf do cookie)
-//   Comentário: POST {origem}/crm/atendimento/ocorrencia/{id_ocorrencia}/comentario/
+//   Comentário: POST {origem}/admin/crm/atendimento/ocorrencia/{id_ocorrencia}/comentario/
+//               (até dez/2026 era /crm/...; em 18/12 o SGP passou a redirecionar 307 para /admin/crm/...)
 //               campos: comentario (HTML), publico=0, notificacao_usuarios (IDs dos usuários marcados)
 // Usuário e senha vêm só do ambiente (SGP_USUARIO_INTEGRACAO / SGP_SENHA_INTEGRACAO).
 // Nunca escreve senha, cookies ou tokens em log ou mensagem de erro.
@@ -16,6 +17,8 @@ function lerCookies(resposta, pote) {
   }
 }
 const cabecalhoCookie = (pote) => [...pote.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+// Só o caminho de um redirecionamento (sem domínio nem parâmetros), para a mensagem de erro.
+const caminho = (destino) => { if (!destino) return ''; try { return `, mandou para ${new URL(destino, 'http://x').pathname}`; } catch { return ''; } };
 const escaparHtml = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function criarSessaoWeb({ origem, usuario, senha, buscar = fetch, tempoLimiteMs = 60_000 }) {
@@ -49,12 +52,15 @@ function criarSessaoWeb({ origem, usuario, senha, buscar = fetch, tempoLimiteMs 
 
   // usuariosIds: IDs do SGP de quem deve ser marcado ("Usuários notificados").
   async function comentar({ ocorrenciaId, texto, html, usuariosIds = [] }) {
-    for (let tentativa = 1; tentativa <= 2; tentativa++) {
+    const rotaPadrao = `${origem}/admin/crm/atendimento/ocorrencia/${encodeURIComponent(ocorrenciaId)}/comentario/`;
+    let rota = rotaPadrao;
+    let jaReentrou = false;
+    for (let tentativa = 1; tentativa <= 3; tentativa++) {
       if (!logado) await entrar();
       const corpo = new URLSearchParams({ comentario: html || `<p>${escaparHtml(texto).replace(/\n/g, '<br>')}</p>`, publico: '0' });
       // Formato da tela: notificacao_usuarios=usuario_<ID> (um campo por pessoa marcada).
       for (const id of usuariosIds) corpo.append('notificacao_usuarios', `usuario_${id}`);
-      const r = await buscar(`${origem}/crm/atendimento/ocorrencia/${encodeURIComponent(ocorrenciaId)}/comentario/`, {
+      const r = await buscar(rota, {
         method: 'POST',
         redirect: 'manual',
         headers: {
@@ -69,12 +75,24 @@ function criarSessaoWeb({ origem, usuario, senha, buscar = fetch, tempoLimiteMs 
         signal: AbortSignal.timeout(tempoLimiteMs),
       });
       lerCookies(r, cookies);
-      // Sessão expirada costuma voltar como redirecionamento para o login ou 403: entra de novo uma vez.
-      if ((r.status === 302 || r.status === 403) && tentativa === 1) { logado = false; continue; }
+      // Redirecionamento (301/302/303/307/308): vê para onde o SGP mandou.
+      //  - login (sessão expirada/derrubada) ou 403: entra de novo e tenta outra vez;
+      //  - troca de senha / sem permissão: erro claro;
+      //  - outro endereço do próprio SGP com 307/308 (rota mudou, http->https, barra): repete o POST lá uma vez.
+      const destino = String((r.headers && r.headers.get && r.headers.get('location')) || '');
+      const redirecionou = r.status >= 300 && r.status < 400;
+      if (redirecionou && /password_change/.test(destino)) throw new ErroSgp('O SGP está pedindo para trocar a senha do usuário da integração. Entre no SGP com ele e troque a senha.');
+      if (redirecionou && /\/403\//.test(destino)) throw new ErroSgp('O usuário da integração não tem permissão para comentar em ocorrência no SGP.');
+      if ((r.status === 403 || (redirecionou && (!destino || /accounts\/login/.test(destino)))) && tentativa < 3 && rota === rotaPadrao && !jaReentrou) { jaReentrou = true; logado = false; continue; }
+      if ((r.status === 307 || r.status === 308) && destino && rota === rotaPadrao) {
+        const novo = new URL(destino, rota);
+        if (new URL(origem).hostname === novo.hostname && !/accounts\/login/.test(novo.pathname)) { rota = novo.href; continue; }
+      }
       if (!r.ok) {
         let msg = '';
         try { msg = (await r.json()).error || ''; } catch { /* sem corpo */ }
-        throw new ErroSgp(`O SGP não gravou o comentário (HTTP ${r.status}${msg ? `: ${msg}` : ''}).`);
+        // Mostra só o caminho do destino (sem domínio nem parâmetros) para ajudar a entender o motivo.
+        throw new ErroSgp(`O SGP não gravou o comentário (HTTP ${r.status}${msg ? `: ${msg}` : ''}${redirecionou ? caminho(destino) : ''}).`);
       }
       const dados = await r.json().catch(() => ({}));
       return { comentarioId: dados.id || null, marcados: Array.isArray(dados.usuarios) ? dados.usuarios : [] };
@@ -103,7 +121,7 @@ function criarSessaoWeb({ origem, usuario, senha, buscar = fetch, tempoLimiteMs 
       const formulario = await buscar(pagina, { redirect: 'manual', headers: cabecalhos(), signal: AbortSignal.timeout(tempoLimiteMs) });
       lerCookies(formulario, cookies);
       conferirBloqueio(redirecionouPara(formulario));
-      if (formulario.status !== 200) { if (tentativa === 1) { logado = false; continue; } throw new ErroSgp(`Não consegui abrir o formulário de anexo do SGP (HTTP ${formulario.status}).`); }
+      if (formulario.status !== 200) { if (tentativa === 1) { logado = false; continue; } throw new ErroSgp(`Não consegui abrir o formulário de anexo do SGP (HTTP ${formulario.status}${caminho(redirecionouPara(formulario))}).`); }
       const html = await formulario.text();
       const dpb = (html.match(/name=['"]dpb_token['"]\s+value=['"]([^'"]+)['"]/) || [])[1] || '';
       const form = new FormData();
@@ -131,7 +149,7 @@ function criarSessaoWeb({ origem, usuario, senha, buscar = fetch, tempoLimiteMs 
       conferirBloqueio(destino);
       if ((/accounts\/login/.test(destino) || r.status === 403) && tentativa === 1) { logado = false; continue; }
       if (r.status === 302 && destino && !/anexo\/add/.test(destino) && !/accounts\/login/.test(destino)) return { ok: true, enviados: lista.length };
-      throw new ErroSgp(`O SGP não aceitou o anexo (HTTP ${r.status}).`);
+      throw new ErroSgp(`O SGP não aceitou o anexo (HTTP ${r.status}${caminho(destino)}).`);
     }
     throw new ErroSgp('O SGP não aceitou o anexo mesmo após entrar de novo.');
   }

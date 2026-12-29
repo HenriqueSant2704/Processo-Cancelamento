@@ -10,7 +10,8 @@
     "anexoObrigatorio: ações que só podem ser marcadas como feitas com um arquivo anexado (print ou PDF), que vai para a ocorrência no SGP.",
     "exigePendente: a etapa só termina (última ação feita) se a ocorrência estiver Pendente no SGP. A Jéssica coloca Pendente depois de negativar/cancelar e avisar o Lucas.",
     "responsavel: etapa que é de outra pessoa (ex.: Miguel na retirada de equipamentos). Quando ela começa, o sistema avisa essa pessoa no sino do Têmis e marca o usuário do SGP (\"sgp\") no comentário de início da etapa na ocorrência.",
-    "rotulos: textos da etapa na tela no lugar de \"regularizou\" (decisao, sim, nao, tentativa); semPromessa esconde a promessa de pagamento."
+    "rotulos: textos da etapa na tela no lugar de \"regularizou\" (decisao, sim, nao, tentativa); semPromessa esconde a promessa de pagamento.",
+    "avisosAoCliente: ações de uma etapa de ação que são um aviso ao cliente. Funcionam como as notificações: \"Enviei\" -> aguardando retorno -> \"Finalizar aviso\" com as tentativas de contato e o print."
   ],
   "feriados": [],
   "retorno": {
@@ -140,6 +141,9 @@
         "Abrir OS de retirada de equipamentos"
       ],
       "proxima": "retirada-equipamentos",
+      "avisosAoCliente": [
+        "Enviar notificação de cancelamento ao cliente"
+      ],
       "avisarSgp": [
         {
           "acao": "Abrir OS de retirada de equipamentos",

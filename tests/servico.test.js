@@ -83,3 +83,22 @@ test('quem já estava na espera de 30 dias da retirada ganha as 2 tentativas do 
   await reajustarAgenda({ repositorio, cronograma, hoje: '2026-12-18' });
   assert.strictEqual((await repositorio.obter('7')).tarefas.filter((t) => t.status === 'pendente').length, 3);
 });
+
+test('quem já estava no cancelamento com a notificação pendente ganha o "Enviei" e o print', async () => {
+  const { criarProcesso, posicionar } = require('../src/cronograma/motor');
+  const { reajustarAgenda } = require('../src/processos/servico');
+  const cronograma = carregarCronograma();
+  const repositorio = new RepositorioJson(null);
+  const p = criarProcesso({ id: '8', cliente: { id: '8', nome: 'Antigo', contrato: '8' }, bloqueadoEm: '2026-10-01', inicio: '2026-10-02', cronograma });
+  posicionar(p, { etapaId: 'cancelamento', por: 'J', data: '2026-12-14' }, cronograma);
+  // Como ficava antes: a notificação era uma ação comum ("Feito").
+  const aviso = p.tarefas.find((t) => t.descricao === 'Enviar notificação de cancelamento ao cliente' && t.status === 'pendente');
+  aviso.tipo = 'acao';
+  await repositorio.salvarProcesso(p);
+  await reajustarAgenda({ repositorio, cronograma, hoje: '2026-12-17' });
+  const depois = await repositorio.obter('8');
+  const t = depois.tarefas.find((x) => x.id === aviso.id);
+  assert.strictEqual(t.tipo, 'contato');
+  assert.strictEqual(t.status, 'pendente');
+  assert.ok(depois.tarefas.filter((x) => x.etapa === 'cancelamento' && x.status === 'pendente' && x.id !== t.id).every((x) => x.tipo === 'acao'));
+});

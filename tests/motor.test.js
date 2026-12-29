@@ -70,8 +70,8 @@ test('fluxo completo até o cancelamento', () => {
   concluirTodas(p, 'contato', '2026-12-11');
   assert.strictEqual(p.etapaAtual, 'retirada-equipamentos');
   // 2 tentativas de contato do Miguel para retirar (dia sim, dia não) e a pergunta "foi retirado?" no dia útil seguinte.
-  assert.deepStrictEqual(datas(p, 'contato'), ['2026-12-11', '2026-12-15']);
-  assert.deepStrictEqual(datas(p, 'decisao'), ['2026-12-16']);
+  assert.deepStrictEqual(datas(p, 'contato'), ['2026-12-11', '2026-12-14']); // sexta -> segunda
+  assert.deepStrictEqual(datas(p, 'decisao'), ['2026-12-15']);
   assert.deepStrictEqual(p.avisoResponsavel && [p.avisoResponsavel.etapa, p.avisoResponsavel.sgp], ['retirada-equipamentos', 'miguel_santana']);
   concluirTodas(p, 'contato', '2026-12-15');
   decidir(p, 'nao', '2027-01-11');
@@ -186,7 +186,7 @@ test('depois da retirada de equipamentos o processo segue para a negativação p
     assert.ok(pendentes(p, 'acao').some((t) => t.descricao === 'Abrir ocorrência de negativação pós-cancelamento no SGP'));
     concluirTodas(p, 'acao', '2026-11-18');
     assert.strictEqual(p.etapaAtual, 'notificacao-pos-cancelamento');
-    assert.deepStrictEqual(datas(p, 'contato'), ['2026-11-18', '2026-11-20', '2026-11-24']);
+    assert.deepStrictEqual(datas(p, 'contato'), ['2026-11-18', '2026-11-20', '2026-11-23']); // sexta -> segunda
   }
 });
 
@@ -222,10 +222,10 @@ test('mudar o dia da mensagem: adianta o 2º aviso e reconta os seguintes', () =
   const pergunta = p.tarefas.find((t) => t.tipo === 'decisao');
   // Atrasada: hoje é qui 19/11 e o 1º aviso ainda não saiu. Ela escolhe mandar o 2º amanhã (sex 20/11).
   mudarDiaAviso(p, a2.id, { novaData: '2026-11-20', por: 'Jéssica', data: '2026-11-19' }, c);
-  assert.deepStrictEqual([a2.data, a3.data, pergunta.data], ['2026-11-20', '2026-11-24', '2026-11-25']);
+  assert.deepStrictEqual([a2.data, a3.data, pergunta.data], ['2026-11-20', '2026-11-23', '2026-11-24']);
   // Fazer o 1º atrasado não desfaz o dia que ela escolheu.
   concluirTarefa(p, a1.id, { por: 'Jéssica', data: '2026-11-19' }, c);
-  assert.deepStrictEqual([a2.data, a3.data, pergunta.data], ['2026-11-20', '2026-11-24', '2026-11-25']);
+  assert.deepStrictEqual([a2.data, a3.data, pergunta.data], ['2026-11-20', '2026-11-23', '2026-11-24']);
   // Se o 2º também atrasar, o 3º volta a contar do dia real.
   concluirTarefa(p, a2.id, { por: 'Jéssica', data: '2026-11-23' }, c);
   assert.deepStrictEqual([a3.data, pergunta.data], ['2026-11-25', '2026-11-26']);
@@ -246,4 +246,62 @@ test('mudar o dia da mensagem: dias recusados', () => {
   assert.throws(mudar(pergunta, '2026-11-17'), /mensagens/);
   a1.retorno = { enviadoEm: '2026-11-16T12:00:00Z' };
   assert.throws(mudar(a1, '2026-11-17'), /já foi enviada/);
+});
+
+test('processos em andamento são refeitos pela regra nova da folga (ex.: enviou quinta 19, sexta feriado -> segunda 23)', () => {
+  const { realinharAvisos } = require('../src/cronograma/motor');
+  const cron = JSON.parse(JSON.stringify(cronograma));
+  cron.feriados = ['2026-11-20'];
+  const p = novo('2026-11-17'); // avisos 17 (ter), 19 (qui), 23 (seg)
+  const contatos = () => p.tarefas.filter((t) => t.tipo === 'contato');
+  for (const t of p.tarefas.filter((t) => t.tipo === 'acao' || t.data <= '2026-11-19')) {
+    if (t.tipo !== 'decisao') Object.assign(t, { status: 'concluida', concluidaEm: t.data });
+  }
+  // como a regra antiga tinha deixado: 3º aviso na terça 24 e a pergunta na quarta 25
+  contatos()[2].data = '2026-11-24';
+  p.tarefas.find((t) => t.tipo === 'decisao').data = '2026-11-25';
+  assert.strictEqual(realinharAvisos(p, cron, '2026-11-23'), true);
+  assert.strictEqual(contatos()[2].data, '2026-11-23');
+  assert.strictEqual(p.tarefas.find((t) => t.tipo === 'decisao').data, '2026-11-24');
+  assert.strictEqual(realinharAvisos(p, cron, '2026-11-23'), false); // rodar de novo não muda nada
+
+  // data ajustada à mão (não bate com a regra antiga) fica como está
+  contatos()[2].data = '2026-11-26';
+  assert.strictEqual(realinharAvisos(p, cron, '2026-11-23'), false);
+  assert.strictEqual(contatos()[2].data, '2026-11-26');
+});
+
+test('regra nova não joga aviso para antes de hoje', () => {
+  const { realinharAvisos } = require('../src/cronograma/motor');
+  const cron = JSON.parse(JSON.stringify(cronograma));
+  cron.feriados = ['2026-11-20'];
+  const p = novo('2026-11-17');
+  for (const t of p.tarefas.filter((t) => t.tipo === 'acao' || t.data <= '2026-11-19')) {
+    if (t.tipo !== 'decisao') Object.assign(t, { status: 'concluida', concluidaEm: t.data });
+  }
+  p.tarefas.filter((t) => t.tipo === 'contato')[2].data = '2026-11-24';
+  assert.strictEqual(realinharAvisos(p, cron, '2026-11-24'), false); // hoje já é 24: fica 24
+});
+
+test('dia escolhido à mão não é desfeito pelo reajuste diário (manda hoje e amanhã)', async () => {
+  const { mudarDiaAviso } = require('../src/cronograma/motor');
+  const { reajustarAgenda } = require('../src/processos/servico');
+  const { RepositorioJson } = require('../src/processos/repositorio');
+  const repositorio = new RepositorioJson(null);
+  const p = novo('2026-11-16');
+  const [, a2] = p.tarefas.filter((t) => t.tipo === 'contato');
+  mudarDiaAviso(p, a2.id, { novaData: '2026-11-17', por: 'Jéssica', data: '2026-11-16' }, cronograma);
+  await repositorio.salvarProcesso(p);
+  await reajustarAgenda({ repositorio, cronograma, hoje: '2026-11-17' });
+  assert.deepStrictEqual(datas(await repositorio.obter('1'), 'contato'), ['2026-11-16', '2026-11-17', '2026-11-19']);
+});
+
+test('dia escolhido que bate com a regra antiga (sexta -> terça) também fica', () => {
+  const { mudarDiaAviso, realinharAvisos } = require('../src/cronograma/motor');
+  const p = novo('2026-11-20');
+  const [, a2] = p.tarefas.filter((t) => t.tipo === 'contato');
+  assert.strictEqual(a2.data, '2026-11-23');
+  mudarDiaAviso(p, a2.id, { novaData: '2026-11-24', por: 'Jéssica', data: '2026-11-20' }, cronograma);
+  assert.strictEqual(realinharAvisos(p, cronograma, '2026-11-20'), false);
+  assert.strictEqual(a2.data, '2026-11-24');
 });

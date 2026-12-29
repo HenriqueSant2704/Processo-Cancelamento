@@ -547,11 +547,8 @@
   const podePrometer = (d, t) => Boolean(d.status === 'ativo' && !d.parado && d.etapa && d.etapa.id === t.etapa && d.etapa.tipo === 'contatos'
     && t.status === 'pendente' && t.tipo !== 'acao' && !t.promessa && !rotulosDe(d, t).semPromessa);
   const botaoPromessa = (d, classe = '') => el('button', { class: `botao promessa${classe}`, title: 'O cliente prometeu pagar numa data', onclick: () => abrirPromessa(d) }, ico('relogio'), 'Promessa');
-  // Passo que ainda não chegou: só o próximo da etapa ganha a promessa (a próxima mensagem ou, sem mensagens, a pergunta).
-  const proximoDaEtapa = (d, t) => {
-    const faltam = d.tarefas.filter((x) => x.etapa === t.etapa && x.status === 'pendente' && x.tipo !== 'acao');
-    return (faltam.find((x) => x.tipo === 'contato') || faltam[0] || {}).id === t.id;
-  };
+  // Mensagem que ainda não chegou: só a próxima ganha a promessa. (Na pergunta "regularizou?" ela aparece sempre, junto do Sim e Não.)
+  const proximaMensagem = (d, t) => (d.tarefas.find((x) => x.etapa === t.etapa && x.status === 'pendente' && x.tipo === 'contato') || {}).id === t.id;
   // Botões do que fazer numa tarefa: os mesmos no "Para fazer agora" e no passo do cronograma.
   function acoesTarefa(d, t) {
     const enviado = avisoEnviado(t);
@@ -763,12 +760,12 @@
             ? el('div', { class: 'lt-acoes' }, el('span', {}, 'Já aconteceu? Responder agora:'),
                 el('button', { class: 'botao sim pequeno', onclick: () => abrirDecisao(d, t, 'sim') }, ico('check'), 'Sim'),
                 el('button', { class: 'botao nao pequeno', onclick: () => abrirDecisao(d, t, 'nao') }, ico('x'), 'Não'),
-                podePrometer(d, t) && proximoDaEtapa(d, t) ? botaoPromessa(d, ' pequeno') : null)
+                podePrometer(d, t) ? botaoPromessa(d, ' pequeno') : null)
             : null,
           // Mensagem ainda não enviada: dá para adiantar (ou adiar) o dia, mesmo fora do intervalo normal.
           podeMudarDia(d, t)
             ? el('div', { class: 'lt-acoes' },
-                !agora && podePrometer(d, t) && proximoDaEtapa(d, t) ? botaoPromessa(d, ' pequeno') : null,
+                !agora && podePrometer(d, t) && proximaMensagem(d, t) ? botaoPromessa(d, ' pequeno') : null,
                 el('button', { class: 'botao fantasma borda pequeno', title: 'Adiantar ou adiar esta mensagem', onclick: () => abrirDia(d, t) }, ico('relogio'), 'Mudar o dia'))
             : null),
         t.dataProjetada

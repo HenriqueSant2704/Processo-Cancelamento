@@ -732,3 +732,10 @@ button.faixa-item:hover { border-color: var(--cor); }
 .dia-lista li { display: flex; justify-content: space-between; gap: 12px; }
 .dia-lista b { white-space: nowrap; font-weight: 500; }
 .dia-lista .mudou, .dia-lista .mudou b { color: var(--texto); font-weight: 600; }
+
+/* Botões do que fazer dentro do próprio passo do cronograma (os mesmos do "Para fazer agora"). */
+.lt-item.agora .lt-ponto { background: var(--marca-suave); }
+.lt-item.agora.atrasada .lt-ponto { background: var(--perigo-suave); }
+.lt-item.agora .lt-corpo > strong { font-weight: 600; }
+.lt-corpo .acoes-tarefa { justify-content: flex-start; width: auto; margin-top: 8px; padding-left: 0; }
+.lt-corpo .acoes-tarefa .botao { flex: 0 0 auto; height: 32px; padding: 0 12px; font-size: 12.5px; }

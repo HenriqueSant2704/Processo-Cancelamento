@@ -542,16 +542,10 @@
   const rotulosDe = (d, t) => (d && d.etapa && t && d.etapa.id === t.etapa && d.etapa.rotulos) || {};
   // Aviso único dentro de uma etapa de ações (ex.: notificação de cancelamento): sem "regularizou?" nem promessa.
   const avisoDeAcao = (d, t) => Boolean(t && t.tipo === 'contato' && d && d.etapa && d.etapa.id === t.etapa && d.etapa.tipo !== 'contatos');
-  function linhaTarefa(d, t) {
+  // Botões do que fazer numa tarefa: os mesmos no "Para fazer agora" e no passo do cronograma.
+  function acoesTarefa(d, t) {
     const enviado = avisoEnviado(t);
     const rot = rotulosDe(d, t);
-    const perguntar = perguntarRetorno(t);
-    const checagens = enviado ? t.retorno.checagens || [] : [];
-    const quando = t.atrasada && !enviado
-      ? el('small', { class: 'atrasada' }, `Atrasada desde ${dataCurta(t.data)} (${plural(diasEntre(t.data, hoje()), 'dia', 'dias')})`, (() => { const prox = t.tipo === 'contato' && (d.tarefas || []).find((x) => x.dataProjetada && x.etapa === t.etapa && x.tipo === 'contato'); return prox ? el('span', { class: 'proximo-aviso' }, ` · fazendo hoje, o próximo aviso fica para ${dataCurta(prox.dataProjetada)}`) : null; })())
-      : enviado
-        ? el('small', { class: perguntar ? 'perguntar' : '' }, `Enviado às ${horaDe(t.retorno.enviadoEm)}${t.retorno.enviadoPor ? ` por ${t.retorno.enviadoPor}` : ''} · `, perguntar ? el('b', {}, 'hora de perguntar: teve retorno?') : `nova pergunta às ${horaDe(t.retorno.proximaChecagem)}`)
-        : el('small', {}, t.anexoObrigatorio ? 'Ação no SGP · precisa anexar o arquivo (print ou PDF)' : { contato: 'Envie o aviso e marque "Enviei"', acao: 'Ação no SGP', decisao: 'Responda para o processo seguir' }[t.tipo]);
     let acoes;
     if (t.tipo === 'decisao') {
       acoes = el('div', { class: 'acoes-tarefa' },
@@ -572,12 +566,24 @@
         t.ocorrenciaTipo && estado.criarOcorrencia ? el('button', { class: 'botao sgp', title: `Cria a ocorrência "${t.ocorrenciaTipo}" no SGP`, onclick: () => abrirOcorrencia(d, t) }, ico('acao'), 'Criar no SGP') : null,
         el('button', { class: 'botao feito', title: 'Feito', onclick: () => feitoComMensagem(d, [t]) }, ico('check'), 'Feito'));
     }
+    return acoes;
+  }
+
+  function linhaTarefa(d, t) {
+    const enviado = avisoEnviado(t);
+    const perguntar = perguntarRetorno(t);
+    const checagens = enviado ? t.retorno.checagens || [] : [];
+    const quando = t.atrasada && !enviado
+      ? el('small', { class: 'atrasada' }, `Atrasada desde ${dataCurta(t.data)} (${plural(diasEntre(t.data, hoje()), 'dia', 'dias')})`, (() => { const prox = t.tipo === 'contato' && (d.tarefas || []).find((x) => x.dataProjetada && x.etapa === t.etapa && x.tipo === 'contato'); return prox ? el('span', { class: 'proximo-aviso' }, ` · fazendo hoje, o próximo aviso fica para ${dataCurta(prox.dataProjetada)}`) : null; })())
+      : enviado
+        ? el('small', { class: perguntar ? 'perguntar' : '' }, `Enviado às ${horaDe(t.retorno.enviadoEm)}${t.retorno.enviadoPor ? ` por ${t.retorno.enviadoPor}` : ''} · `, perguntar ? el('b', {}, 'hora de perguntar: teve retorno?') : `nova pergunta às ${horaDe(t.retorno.proximaChecagem)}`)
+        : el('small', {}, t.anexoObrigatorio ? 'Ação no SGP · precisa anexar o arquivo (print ou PDF)' : { contato: 'Envie o aviso e marque "Enviei"', acao: 'Ação no SGP', decisao: 'Responda para o processo seguir' }[t.tipo]);
     return el('div', { class: `tarefa ${t.tipo}${t.atrasada && !enviado ? ' atrasada' : ''}${enviado ? ' enviado' : ''}${perguntar ? ' perguntar' : ''}`, 'data-tarefa': t.id },
       el('span', { class: 'icone', html: ICONES[enviado ? 'relogio' : t.tipo] }),
       el('div', { class: 'tarefa-texto' }, el('strong', {}, t.descricao, t.responsavel ? el('span', { class: 'selo-mini aut-sua-vez selo-dono', title: `Este passo é do ${t.responsavel}` }, `Passo do ${t.responsavel}`) : null), quando,
         checagens.length ? el('ul', { class: 'checagens' }, checagens.map((c) => el('li', { class: c.resultado },
           el('time', {}, horaDe(c.em)), c.resultado === 'retorno' ? c.texto : 'Sem retorno'))) : null),
-      acoes);
+      acoesTarefa(d, t));
   }
 
   // ---------- Dados do cliente (vindos do SGP) ----------
@@ -726,8 +732,11 @@
       if (t.status === 'cancelada' && !estado.verCanceladas) continue;
       if (t.etapa !== anterior) { itens.push(el('li', { class: 'lt-grupo' }, t.etapaNome)); anterior = t.etapa; }
       const atrasada = t.status === 'pendente' && t.data < hoje();
-      const sub = t.status === 'concluida' ? `Feito por ${t.concluidaPor} em ${dataCurta(t.concluidaEm)}` : t.status === 'cancelada' ? (t.concluidaEm ? `Desfeito no ajuste de etapa (tinha sido feito por ${t.concluidaPor || '—'} em ${dataCurta(t.concluidaEm)})` : 'Não foi necessário') : atrasada ? 'Atrasada' : t.diaEscolhido ? 'Previsto · dia escolhido' : 'Previsto';
-      itens.push(el('li', { class: `lt-item ${t.status}${atrasada ? ' atrasada' : ''}` },
+      // Passo que é para fazer agora: ganha aqui também os botões do "Para fazer agora".
+      const agora = fim ? null : d.paraHoje.find((x) => x.id === t.id);
+      const enviado = Boolean(agora && avisoEnviado(agora));
+      const sub = t.status === 'concluida' ? `Feito por ${t.concluidaPor} em ${dataCurta(t.concluidaEm)}` : t.status === 'cancelada' ? (t.concluidaEm ? `Desfeito no ajuste de etapa (tinha sido feito por ${t.concluidaPor || '—'} em ${dataCurta(t.concluidaEm)})` : 'Não foi necessário') : enviado ? (perguntarRetorno(agora) ? 'Enviado · hora de perguntar: teve retorno?' : `Enviado às ${horaDe(agora.retorno.enviadoEm)} · nova pergunta às ${horaDe(agora.retorno.proximaChecagem)}`) : atrasada ? 'Atrasada' : agora ? 'Para fazer agora' : t.diaEscolhido ? 'Previsto · dia escolhido' : 'Previsto';
+      itens.push(el('li', { class: `lt-item ${t.status}${atrasada && !enviado ? ' atrasada' : ''}${agora ? ' agora' : ''}` },
         el('span', { class: 'lt-ponto', html: t.status === 'concluida' ? ICONES.check : t.status === 'cancelada' ? ICONES.traco : '' }),
         el('div', { class: 'lt-corpo' },
           el('strong', {}, t.descricao), el('small', {}, sub),
@@ -737,6 +746,7 @@
           ...(d.anexos || []).filter((a) => a.tarefaId === t.id).map((a) => el('a', { class: 'lt-print', href: `/api/anexos/${a.id}`, target: '_blank', rel: 'noopener', title: a.enviadoSgpEm ? 'Print (anexado na ocorrência)' : 'Print do aviso' },
             a.tipo === 'application/pdf' ? el('span', { class: 'lt-pdf' }, 'PDF') : el('img', { src: `/api/anexos/${a.id}`, alt: 'Print do aviso', loading: 'lazy' }),
             el('span', {}, `${a.tipo === 'application/pdf' ? 'Arquivo' : 'Print'}${a.enviadoSgpEm ? ' · na ocorrência' : ''}`))),
+          agora ? acoesTarefa(d, agora) : null,
           // Pergunta agendada para o futuro: dá para responder antes (ex.: equipamentos já devolvidos).
           t.status === 'pendente' && t.tipo === 'decisao' && t.data > hoje() && !fim
             ? el('div', { class: 'lt-acoes' }, el('span', {}, 'Já aconteceu? Responder agora:'),

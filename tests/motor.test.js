@@ -163,6 +163,22 @@ test('promessa de pagamento: pausa os avisos e, se não pagar, retoma no dia', (
   assert.strictEqual(p.etapaAtual, 'notificacao-negativacao');
 });
 
+test('promessa depois da última mensagem: pausa a pergunta e, se não pagar, volta a perguntar sem reenviar mensagens', () => {
+  const { registrarPromessa } = require('../src/cronograma/motor');
+  const p = novo('2026-11-16'); // avisos 16, 18, 20
+  concluirTodas(p, 'acao', '2026-11-16');
+  for (const dia of ['2026-11-16', '2026-11-18', '2026-11-20']) concluirTarefa(p, pendentes(p, 'contato')[0].id, { por: 'Jessica', data: dia }, cronograma);
+  registrarPromessa(p, { dataPromessa: '2026-11-27', por: 'Jessica', data: '2026-11-20' }, cronograma);
+  assert.deepStrictEqual(datas(p, 'decisao'), ['2026-11-27']);
+  assert.strictEqual(agendaDoDia([p], '2026-11-23').length, 0);
+  decidir(p, 'nao', '2026-11-27');
+  assert.strictEqual(p.etapaAtual, 'notificacao-negativacao');
+  assert.strictEqual(pendentes(p, 'contato').length, 0);
+  assert.deepStrictEqual(datas(p, 'decisao'), ['2026-11-27']); // "regularizou?" de novo, no mesmo dia
+  decidir(p, 'nao', '2026-11-27');
+  assert.strictEqual(p.etapaAtual, 'negativacao');
+});
+
 test('promessa cumprida vai para a liberação; data no passado é recusada', () => {
   const { registrarPromessa } = require('../src/cronograma/motor');
   const p = novo('2026-11-16');

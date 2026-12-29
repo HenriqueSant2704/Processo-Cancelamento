@@ -8,7 +8,7 @@
     data: null, // só no modo demonstração (simular outro dia)
     vista: 'hoje',
     aba: 'todos', // passo escolhido no seletor (id do grupo) ou 'todos'
-    filtro: null, // filtro rápido: atrasadas | retorno | perguntar | autorizacao | autorizados
+    filtro: null, // filtro rápido: hoje | atrasadas | retorno | perguntar | autorizacao | autorizados
     busca: '',
     abaClientes: 'ativos',
     faseClientes: null,
@@ -325,8 +325,11 @@
   const nomeGrupo = (c) => (c.parado ? c.passo.nome : c.etapa ? `${c.etapa.nome}${c.passo ? ` · ${c.passo.nome}` : ''}` : 'Outros');
   const ordemGrupo = (c) => (c.parado ? [-1, { 'aut-respondido': 0, 'aut-negado': 1, 'aut-aguardando': 2 }[c.passo.id] ?? 3] : [c.faseIndice ?? 99, c.passo ? ORDEM_PASSO[c.passo.id] ?? 9 : 9]);
   const autorizadoNovo = (c) => c.autorizacao && c.autorizacao.status === 'autorizado' && !c.parado && c.paraHoje.some((t) => t.etapa === c.autorizacao.etapa);
+  const temAtraso = (c) => c.paraHoje.some((t) => t.atrasada);
   const FILTROS = {
-    atrasadas: (c) => c.paraHoje.some((t) => t.atrasada),
+    // Quem tem algo atrasado fica só em "Atrasados": ao fazer o atrasado, os próximos avisos são remarcados.
+    hoje: (c) => c.paraHoje.length > 0 && !temAtraso(c),
+    atrasadas: temAtraso,
     retorno: esperandoRetorno,
     perguntar: deveRetorno,
     autorizacao: (c) => c.parado,
@@ -365,11 +368,12 @@
       class: `faixa-item${valor ? '' : ' zero'}${filtro && estado.filtro === filtro ? ' ativa' : ''}`,
       style: `--cor: var(${cor})`,
       title: filtro ? (estado.filtro === filtro ? 'Tirar o filtro' : `Mostrar só: ${rotulo.toLowerCase()}`) : null,
-      onclick: filtro ? () => trocarFiltro(estado.filtro === filtro ? null : filtro) : null,
+      'aria-pressed': filtro ? String(estado.filtro === filtro) : null,
+      onclick: filtro ? () => filtrarPeloTopo(estado.filtro === filtro ? null : filtro) : null,
     }, el('i'), el('span', { class: 'faixa-rotulo' }, rotulo), el('b', {}, String(valor)), detalhe ? el('small', {}, detalhe) : null);
     $('#metricas').replaceChildren(
-      item({ cor: '--marca', rotulo: 'Para hoje', valor: r.paraHoje, detalhe: plural(r.clientesHoje, 'cliente', 'clientes') }),
-      item({ cor: '--perigo', rotulo: 'Atrasadas', valor: r.atrasadas, filtro: 'atrasadas' }),
+      item({ cor: '--marca', rotulo: 'Para hoje', valor: n('hoje'), detalhe: n('hoje') === 1 ? 'cliente' : 'clientes', filtro: 'hoje' }),
+      item({ cor: '--perigo', rotulo: 'Atrasados', valor: n('atrasadas'), detalhe: plural(r.atrasadas, 'tarefa', 'tarefas'), filtro: 'atrasadas' }),
       item({ cor: '--alerta', rotulo: 'Perguntar retorno', valor: n('perguntar'), filtro: 'perguntar' }),
       item({ cor: '--contato', rotulo: 'Aguardando retorno', valor: n('retorno'), filtro: 'retorno' }),
       item({ cor: '--decisao', rotulo: 'Esperando o Lucas', valor: r.aguardandoAutorizacao || 0, filtro: 'autorizacao' }),
@@ -394,6 +398,7 @@
         el('i', { style: `background:${cor}` }), nome, el('b', {}, String(qtd)));
     };
     $('#abas').replaceChildren(...[
+      estado.dia ? null : chip('hoje', 'Só de hoje', 'var(--marca)'),
       chip('atrasadas', 'Atrasados', 'var(--perigo)'),
       chip('perguntar', 'Perguntar retorno', 'var(--alerta)'),
       chip('retorno', 'Aguardando retorno', 'var(--contato)')].filter(Boolean));
@@ -406,6 +411,13 @@
   function trocarFiltro(id) {
     estado.filtro = id;
     desenharHoje();
+  }
+
+  // Os números do topo são sempre de hoje: se outro dia estiver aberto na agenda, volta para hoje.
+  function filtrarPeloTopo(id) {
+    estado.filtro = id;
+    if (estado.dia) escolherDia(null);
+    else desenharHoje();
   }
 
   function linhaCliente(c) {
@@ -446,6 +458,8 @@
 
   async function escolherDia(dia) {
     estado.dia = dia;
+    // "Só de hoje" e "Atrasados" não existem em outro dia da agenda.
+    if (dia && (estado.filtro === 'hoje' || estado.filtro === 'atrasadas')) estado.filtro = null;
     estado.agenda = null;
     estado.selecionado = null;
     if (dia) {

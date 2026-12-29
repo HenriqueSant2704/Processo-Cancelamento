@@ -1,7 +1,7 @@
 // Motor do cronograma: cria o processo de um cliente, gera as tarefas de cada
 // etapa com as datas certas e avança conforme o funcionário conclui as tarefas.
 // Todas as regras (prazos, tentativas, intervalos) vêm do cronograma.json.
-const { proximoDiaUtil, adicionarDias, adicionarDiasUteis, subtrairDiasUteis } = require('../utils/datas');
+const { ehDiaUtil, proximoDiaUtil, adicionarDias, adicionarDiasUteis, subtrairDiasUteis } = require('../utils/datas');
 const { registrar } = require('../auditoria/historico');
 
 function obterEtapa(cronograma, id) {
@@ -113,6 +113,57 @@ function dataDecisaoAguardo(etapa, inicio, feriados = []) {
   return proximoDiaUtil(adicionarDias(inicio, etapa.dias), feriados);
 }
 
+// Datas dos avisos que faltam (em ordem) e da pergunta "regularizou?", contando a partir de "base",
+// o dia do aviso anterior. Um dia escolhido à mão (diaEscolhido) é respeitado, a não ser que tenha
+// ficado antes do aviso anterior. Devolve [{ tarefa, data, escolhido }], sem alterar nada.
+function datasSeguintes(processo, etapa, avisos, base, feriados = []) {
+  const datas = [];
+  let ultimo = base;
+  for (const tarefa of avisos) {
+    const escolhido = Boolean(tarefa.diaEscolhido) && tarefa.data >= ultimo;
+    ultimo = escolhido ? tarefa.data : adicionarDiasUteis(ultimo, etapa.intervaloDiasUteis, feriados);
+    datas.push({ tarefa, data: ultimo, escolhido });
+  }
+  const pergunta = processo.tarefas.find((t) => t.etapa === etapa.id && t.status === 'pendente' && t.tipo === 'decisao' && !t.promessa);
+  if (pergunta) datas.push({ tarefa: pergunta, data: adicionarDiasUteis(ultimo, (etapa.decisao && etapa.decisao.diasUteisAposUltimoContato) || 0, feriados), escolhido: false });
+  return datas;
+}
+
+function aplicarDatas(datas) {
+  for (const { tarefa, data, escolhido } of datas) Object.assign(tarefa, { data, diaEscolhido: escolhido });
+}
+
+// Muda o dia de um aviso ao cliente para o dia que a pessoa escolher, mesmo fora do intervalo normal
+// (ex.: cliente atrasado, manda hoje e amanhã de novo). Os avisos seguintes e a pergunta
+// "regularizou?" são recontados a partir do novo dia.
+function mudarDiaAviso(processo, tarefaId, { novaData, por, data }, cronograma) {
+  if (processo.status !== 'ativo') throw new Error(`O processo ${processo.id} já foi finalizado.`);
+  if (!por) throw new Error('Informe quem mudou o dia.');
+  const tarefa = processo.tarefas.find((t) => t.id === tarefaId);
+  if (!tarefa) throw new Error(`Tarefa ${tarefaId} não encontrada.`);
+  if (tarefa.tipo !== 'contato') throw new Error('Só dá para mudar o dia das mensagens ao cliente.');
+  if (tarefa.status !== 'pendente') throw new Error(`Essa mensagem já está ${tarefa.status}.`);
+  if (tarefa.retorno && tarefa.retorno.enviadoEm) throw new Error('Essa mensagem já foi enviada.');
+  const feriados = cronograma.feriados || [];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(novaData || '')) || adicionarDias(novaData, 0) !== novaData) throw new Error('Escolha o novo dia da mensagem.');
+  if (novaData < data) throw new Error('O novo dia não pode ser no passado.');
+  if (!ehDiaUtil(novaData, feriados)) throw new Error('Esse dia é fim de semana ou feriado. Escolha um dia útil.');
+  if (novaData === tarefa.data) throw new Error('A mensagem já está marcada para esse dia.');
+
+  const etapa = obterEtapa(cronograma, tarefa.etapa);
+  const avisos = processo.tarefas.filter((t) => t.etapa === etapa.id && t.status === 'pendente' && t.tipo === 'contato');
+  const posicao = avisos.indexOf(tarefa);
+  const anterior = avisos[posicao - 1];
+  if (anterior && !(anterior.retorno && anterior.retorno.enviadoEm) && novaData < anterior.data) {
+    throw new Error('A mensagem anterior está marcada para depois desse dia. Mude o dia dela primeiro.');
+  }
+  const formatar = (iso) => iso.split('-').reverse().join('/');
+  registrar(processo, { data, por, evento: 'dia-alterado', detalhes: `${tarefa.descricao}: dia mudado de ${formatar(tarefa.data)} para ${formatar(novaData)}.` });
+  Object.assign(tarefa, { data: novaData, diaEscolhido: true });
+  aplicarDatas(datasSeguintes(processo, etapa, avisos.slice(posicao + 1), novaData, feriados));
+  return tarefa;
+}
+
 function iniciarEtapa(processo, etapaId, dataBase, cronograma) {
   const etapa = obterEtapa(cronograma, etapaId);
   const feriados = cronograma.feriados || [];
@@ -194,15 +245,7 @@ function concluirTarefa(processo, tarefaId, { por, data, observacao, resposta },
     const restantes = processo.tarefas
       .filter((t) => t.etapa === etapa.id && t.status === 'pendente' && t.tipo === 'contato')
       .sort((a, b) => a.data.localeCompare(b.data));
-    let dia = adicionarDiasUteis(diaReal, etapa.intervaloDiasUteis, feriados);
-    let ultimo = diaReal;
-    for (const t of restantes) {
-      t.data = dia;
-      ultimo = dia;
-      dia = adicionarDiasUteis(dia, etapa.intervaloDiasUteis, feriados);
-    }
-    const pergunta = processo.tarefas.find((t) => t.etapa === etapa.id && t.status === 'pendente' && t.tipo === 'decisao' && !t.promessa);
-    if (pergunta) pergunta.data = adicionarDiasUteis(ultimo, etapa.decisao.diasUteisAposUltimoContato || 0, feriados);
+    aplicarDatas(datasSeguintes(processo, etapa, restantes, diaReal, feriados));
   }
 
   if (tarefa.tipo === 'decisao') {
@@ -300,4 +343,4 @@ function agendaDoDia(processos, hoje) {
   );
 }
 
-module.exports = { dataDecisaoAguardo, criarProcesso, iniciarEtapa, concluirTarefa, posicionar, registrarPromessa, agendaDoDia, obterEtapa, obterFluxo };
+module.exports = { mudarDiaAviso, datasSeguintes, dataDecisaoAguardo, criarProcesso, iniciarEtapa, concluirTarefa, posicionar, registrarPromessa, agendaDoDia, obterEtapa, obterFluxo };

@@ -710,7 +710,7 @@
       if (t.status === 'cancelada' && !estado.verCanceladas) continue;
       if (t.etapa !== anterior) { itens.push(el('li', { class: 'lt-grupo' }, t.etapaNome)); anterior = t.etapa; }
       const atrasada = t.status === 'pendente' && t.data < hoje();
-      const sub = t.status === 'concluida' ? `Feito por ${t.concluidaPor} em ${dataCurta(t.concluidaEm)}` : t.status === 'cancelada' ? (t.concluidaEm ? `Desfeito no ajuste de etapa (tinha sido feito por ${t.concluidaPor || '—'} em ${dataCurta(t.concluidaEm)})` : 'Não foi necessário') : atrasada ? 'Atrasada' : 'Previsto';
+      const sub = t.status === 'concluida' ? `Feito por ${t.concluidaPor} em ${dataCurta(t.concluidaEm)}` : t.status === 'cancelada' ? (t.concluidaEm ? `Desfeito no ajuste de etapa (tinha sido feito por ${t.concluidaPor || '—'} em ${dataCurta(t.concluidaEm)})` : 'Não foi necessário') : atrasada ? 'Atrasada' : t.diaEscolhido ? 'Previsto · dia escolhido' : 'Previsto';
       itens.push(el('li', { class: `lt-item ${t.status}${atrasada ? ' atrasada' : ''}` },
         el('span', { class: 'lt-ponto', html: t.status === 'concluida' ? ICONES.check : t.status === 'cancelada' ? ICONES.traco : '' }),
         el('div', { class: 'lt-corpo' },
@@ -726,6 +726,10 @@
             ? el('div', { class: 'lt-acoes' }, el('span', {}, 'Já aconteceu? Responder agora:'),
                 el('button', { class: 'botao sim pequeno', onclick: () => abrirDecisao(d, t, 'sim') }, ico('check'), 'Sim'),
                 el('button', { class: 'botao nao pequeno', onclick: () => abrirDecisao(d, t, 'nao') }, ico('x'), 'Não'))
+            : null,
+          // Mensagem ainda não enviada: dá para adiantar (ou adiar) o dia, mesmo fora do intervalo normal.
+          podeMudarDia(d, t)
+            ? el('div', { class: 'lt-acoes' }, el('button', { class: 'botao fantasma borda pequeno', title: 'Adiantar ou adiar esta mensagem', onclick: () => abrirDia(d, t) }, ico('relogio'), 'Mudar o dia'))
             : null),
         t.dataProjetada
           ? el('span', { class: 'lt-data projetada', title: `Era ${dataCurta(t.data)}. Fazendo hoje o aviso atrasado, passa para ${dataCurta(t.dataProjetada)}.` }, el('s', {}, dataCurta(t.data)), dataCurta(t.dataProjetada))
@@ -816,6 +820,60 @@
     // Jéssica agir no cliente errado. Ela vai para o próximo quando clicar nele na fila.
     void ordemAntes;
     if (id) return selecionar(id);
+  }
+
+  // ---------- Mudar o dia de uma mensagem ----------
+  const podeMudarDia = (d, t) => d.status === 'ativo' && !d.parado && t.status === 'pendente' && t.tipo === 'contato' && !avisoEnviado(t);
+  let diaAtual = null; // { d, t, pedido }
+  function abrirDia(d, t) {
+    if (!garantirUsuario()) return;
+    diaAtual = { d, t, pedido: 0 };
+    const f = $('#form-dia');
+    f.reset();
+    $('#dia-cliente').textContent = `${titulo(d.cliente.nome)} · contrato #${d.cliente.contrato}`;
+    $('#dia-tarefa').textContent = `${t.descricao}, marcada para ${dataCurta(t.data)}.`;
+    f.novaData.min = hoje();
+    const proximo = estado.painel.proximosDias[0].data;
+    const atalho = (rotulo, dia) => (dia === t.data ? null : el('button', { type: 'button', class: 'botao fantasma borda pequeno', onclick: () => { f.novaData.value = dia; preverDia(); } }, `${rotulo} (${dataCurta(dia)})`));
+    $('#dia-atalhos').replaceChildren(...[
+      atalho('Hoje', hoje()),
+      atalho(diasEntre(hoje(), proximo) === 1 ? 'Amanhã' : 'Próximo dia útil', proximo)].filter(Boolean));
+    $('#dia-efeito').replaceChildren('Escolha o dia para ver como ficam as próximas datas.');
+    $('#janela-dia').showModal();
+  }
+  // Mostra, antes de gravar, como ficam as datas da etapa (o servidor calcula, sem salvar).
+  async function preverDia() {
+    const f = $('#form-dia');
+    const meu = ++diaAtual.pedido;
+    const atual = diaAtual;
+    document.querySelectorAll('#janela-dia .janela-erro').forEach((x) => x.remove());
+    const mostrar = (...nos) => { if (atual === diaAtual && meu === atual.pedido) $('#dia-efeito').replaceChildren(...nos); };
+    if (!f.novaData.value) return mostrar('Escolha o dia para ver como ficam as próximas datas.');
+    try {
+      const r = await api(`/api/tarefas/${atual.t.id}/dia`, { method: 'POST', body: JSON.stringify({ por: estado.usuario, novaData: f.novaData.value, simular: true }) });
+      mostrar(el('strong', {}, 'Como fica:'), el('ul', { class: 'dia-lista' }, r.tarefas.map((x) => el('li', { class: x.id === atual.t.id ? 'mudou' : '' }, el('span', {}, x.descricao), el('b', { class: 'mono' }, dataCurta(x.data))))));
+    } catch (erro) {
+      mostrar(erro.message);
+    }
+  }
+  async function enviarDia(e) {
+    e.preventDefault();
+    const f = e.currentTarget;
+    if (!f.reportValidity()) return;
+    const { t } = diaAtual;
+    const novaData = f.novaData.value;
+    const botao = f.querySelector('[type=submit]');
+    botao.disabled = true;
+    try {
+      await api(`/api/tarefas/${t.id}/dia`, { method: 'POST', body: JSON.stringify({ por: estado.usuario, novaData }) });
+      $('#janela-dia').close();
+      avisar(`Mensagem mudada para ${dataCurta(novaData)}`);
+      await aposAcao();
+    } catch (erro) {
+      avisar(erro.message, 'erro');
+    } finally {
+      botao.disabled = false;
+    }
   }
 
   // ---------- Ajustar etapa (cliente tratado antes do sistema) ----------
@@ -1594,6 +1652,9 @@
   $('#promessa-cancelar').addEventListener('click', () => $('#janela-promessa').close());
   $('#form-ocorrencia').addEventListener('submit', enviarOcorrencia);
   $('#ocorrencia-cancelar').addEventListener('click', () => $('#janela-ocorrencia').close());
+  $('#form-dia').addEventListener('submit', enviarDia);
+  $('#form-dia').novaData.addEventListener('change', preverDia);
+  $('#dia-cancelar').addEventListener('click', () => $('#janela-dia').close());
   $('#form-ajuste').addEventListener('submit', enviarAjuste);
   $('#form-ajuste').addEventListener('input', camposAjuste);
   $('#ajuste-cancelar').addEventListener('click', () => $('#janela-ajuste').close());

@@ -725,3 +725,10 @@ button.faixa-item:hover { border-color: var(--cor); }
 .escolher-vazio { font-size: 12px; color: var(--texto-3); padding: 6px 2px; }
 .nota-sem-ocorrencia { margin: 0; font-size: 12px; color: var(--alerta); }
 @media (max-width: 520px) { .botao-flutuante { right: 16px; bottom: 16px; width: 52px; height: 52px; } }
+
+/* Mudar o dia de uma mensagem */
+.dia-atalhos { display: flex; flex-wrap: wrap; gap: 8px; }
+.dia-lista { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.dia-lista li { display: flex; justify-content: space-between; gap: 12px; }
+.dia-lista b { white-space: nowrap; font-weight: 500; }
+.dia-lista .mudou, .dia-lista .mudou b { color: var(--texto); font-weight: 600; }

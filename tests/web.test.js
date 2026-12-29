@@ -347,3 +347,20 @@ test('retirada de equipamentos: passo do Miguel com 2 tentativas, aviso no sino 
   assert.match(encerrada.texto, /2 tentativas de contato/);
   assert.deepStrictEqual(encerrada.marcar, ['admin']);
 });
+
+test('mudar o dia da mensagem pela API: simular não grava, confirmar traz para hoje', async (t) => {
+  const { chamar } = subir(t, { repositorio: new RepositorioJson(null), modoDemo: true });
+  const d = '?data=2026-11-16';
+  let s = (await chamar('/api/sincronizar' + d, {})).json;
+  while (s.emAndamento) s = (await chamar('/api/sincronizacao')).json;
+  const cliente = (await chamar('/api/painel' + d)).json.clientes[0];
+  const ficha = async () => (await chamar(`/api/processos/${cliente.id}${d}`)).json;
+  const a2 = (await ficha()).tarefas.filter((x) => x.tipo === 'contato')[1];
+  const previa = await chamar(`/api/tarefas/${a2.id}/dia${d}`, { por: 'Jessica', novaData: '2026-11-17', simular: true });
+  assert.deepStrictEqual(previa.json.tarefas.map((x) => x.data).slice(1), ['2026-11-17', '2026-11-19', '2026-11-20']);
+  assert.strictEqual((await ficha()).tarefas.find((x) => x.id === a2.id).data, '2026-11-18');
+  const ok = await chamar(`/api/tarefas/${a2.id}/dia${d}`, { por: 'Jessica', novaData: '2026-11-16' });
+  assert.strictEqual(ok.status, 200);
+  assert.ok(ok.json.paraHoje.some((x) => x.id === a2.id));
+  assert.strictEqual((await chamar(`/api/tarefas/${a2.id}/dia${d}`, { por: 'Jessica', novaData: '2026-11-15' })).status, 400);
+});

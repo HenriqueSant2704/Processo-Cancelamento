@@ -256,3 +256,17 @@ test('repositório Postgres: guarda os comentários lidos do Lucas (supervisor)'
   assert.strictEqual((await repo.listar())[0].supervisor.lidos.length, 1);
   assert.strictEqual((await lerAutorizacoes({ sgp, repositorio: repo, cronograma, hoje: '2026-11-20', supervisor: 'admin', usuarioSistema: 'temis_integracao' })).comentarios.length, 0);
 });
+
+test('Postgres: ação que virou aviso ao cliente (notificação de cancelamento) fica gravada como aviso', async (t) => {
+  const { posicionar } = require('../src/cronograma/motor');
+  const { reajustarAgenda } = require('../src/processos/servico');
+  const repo = new RepositorioPostgres(await novoBanco(t));
+  const id = await repo.proximoId();
+  const p = criarProcesso({ id, cliente: { id: '88', nome: 'Cliente', contrato: 'C-88' }, bloqueadoEm: '2026-10-01', inicio: '2026-10-02', cronograma });
+  posicionar(p, { etapaId: 'cancelamento', por: 'J', data: '2026-12-14' }, cronograma);
+  const aviso = p.tarefas.find((x) => x.status === 'pendente' && x.tipo === 'contato');
+  aviso.tipo = 'acao'; // como estava gravado antes
+  await repo.salvarProcesso(p);
+  await reajustarAgenda({ repositorio: repo, cronograma, hoje: '2026-12-17' });
+  assert.strictEqual((await repo.obter(id)).tarefas.find((x) => x.id === aviso.id).tipo, 'contato');
+});

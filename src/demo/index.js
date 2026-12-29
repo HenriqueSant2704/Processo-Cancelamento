@@ -62,6 +62,13 @@ const CENARIOS = [
   { nome: 'Camila Ferreira', criterio: (p, hoje) => p.etapaAtual === 'aguardo-negativado' && p.tarefas.every((t) => t.status !== 'pendente' || t.data > adicionarDias(hoje, 5)) },
   // Passo do Miguel: 2ª tentativa de contato para retirar os equipamentos.
   { nome: 'Thiago Barbosa', criterio: temHoje('retirada-equipamentos', 'contato', '2ª') },
+  // Cancelamento: a notificação de cancelamento ao cliente tem Enviei e print, como os avisos.
+  { nome: 'Renato Carvalho', criterio: (p, hoje) => {
+    if (!temHoje('aviso-cancelamento', 'decisao')(p, hoje)) return false;
+    const t = p.tarefas.find((x) => x.status === 'pendente' && x.tipo === 'decisao');
+    concluirTarefa(p, t.id, { por: 'Jessica', data: hoje, resposta: 'nao', observacao: 'Não regularizou depois dos 2 avisos.' }, config.carregarCronograma());
+    return true;
+  } },
 ];
 
 function semear(arquivo, hoje) {

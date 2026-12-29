@@ -109,9 +109,10 @@ function atualizarFeriados(cronograma, datas) {
 
 // Reajusta a agenda dos processos ativos:
 //  - tarefa pendente marcada para sábado, domingo ou feriado vai para o próximo dia útil;
-//  - pergunta de etapa de espera (ex.: 11º dia útil depois da negativação) é recalculada se o prazo mudou.
+//  - pergunta de etapa de espera (ex.: 11º dia útil depois da negativação) é recalculada se o prazo mudou;
+//  - avisos calculados pela regra antiga de dias alternados são refeitos pela regra nova (realinharAvisos).
 async function reajustarAgenda({ repositorio, cronograma, hoje }) {
-  const { obterEtapa, dataDecisaoAguardo } = require('../cronograma/motor');
+  const { obterEtapa, dataDecisaoAguardo, realinharAvisos, espacarAvisos } = require('../cronograma/motor');
   const { proximoDiaUtil, ehDiaUtil } = require('../utils/datas');
   const feriados = cronograma.feriados || [];
   let ajustadas = 0;
@@ -131,11 +132,26 @@ async function reajustarAgenda({ repositorio, cronograma, hoje }) {
         continue;
       }
     }
-    const precisa = resumo.tarefas.some((t) => t.status === 'pendente' && (t.tipo === 'decisao' || (t.data >= hoje && !ehDiaUtil(t.data, feriados))));
+    // Ação que virou aviso ao cliente (17/12: "Enviar notificação de cancelamento ao cliente"): quem já estava
+    // na etapa com ela pendente passa a ter o "Enviei" e o print, como as notificações.
+    const virouAviso = (t) => {
+      if (t.status !== 'pendente' || t.tipo !== 'acao') return false;
+      const e = cronograma.etapas.find((x) => x.id === t.etapa);
+      return Boolean(e && (e.avisosAoCliente || []).includes(t.descricao));
+    };
+    if (resumo.tarefas.some(virouAviso)) {
+      const processo = await repositorio.obter(resumo.id);
+      if (processo && processo.tarefas.some(virouAviso)) {
+        for (const t of processo.tarefas) if (virouAviso(t)) { t.tipo = 'contato'; ajustadas++; }
+        await repositorio.salvarProcesso(processo);
+      }
+    }
+    const precisa = resumo.tarefas.some((t) => t.status === 'pendente' && (t.tipo === 'decisao' || t.tipo === 'contato' || (t.data >= hoje && !ehDiaUtil(t.data, feriados))));
     if (!precisa) continue;
     const processo = await repositorio.obter(resumo.id);
     if (!processo) continue;
-    let mudou = false;
+    let mudou = realinharAvisos(processo, cronograma, hoje);
+    if (mudou) ajustadas++;
     for (const t of processo.tarefas) {
       if (t.status !== 'pendente') continue;
       let nova = t.data;
@@ -148,6 +164,7 @@ async function reajustarAgenda({ repositorio, cronograma, hoje }) {
       }
       if (nova !== t.data) { t.data = nova; mudou = true; ajustadas++; }
     }
+    if (espacarAvisos(processo, cronograma)) mudou = true;
     if (mudou) await repositorio.salvarProcesso(processo);
   }
   return ajustadas;

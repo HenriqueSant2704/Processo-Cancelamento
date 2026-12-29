@@ -222,7 +222,8 @@ function criarApp(opcoes) {
     const tarefa = processo && processo.tarefas.find((t) => t.id === tarefaId);
     // Só a ÚLTIMA ação de uma etapa marcada com exigePendente no cronograma (ex.: negativou e avisou o Lucas).
     // O pedido de autorização ao Lucas ("não regularizou") não confere: nessa hora a ocorrência ainda não está Pendente.
-    if (!tarefa || tarefa.tipo !== 'acao' || tarefa.status !== 'pendente') return;
+    // Vale também para o aviso ao cliente da etapa (ex.: notificação de cancelamento), se ele for o último.
+    if (!tarefa || tarefa.tipo === 'decisao' || tarefa.status !== 'pendente') return;
     const etapa = cronograma.etapas.find((e) => e.id === tarefa.etapa);
     if (!etapa || !etapa.exigePendente) return;
     if (processo.tarefas.some((t) => t.etapa === tarefa.etapa && t.status === 'pendente' && t.id !== tarefa.id)) return;

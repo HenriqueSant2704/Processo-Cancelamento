@@ -209,3 +209,37 @@ test('ajustar etapa de novo não conta avisos em dobro (o que estava feito na et
   assert.strictEqual(v.passo.id, 'msg-2');
   assert.strictEqual(p.tarefas.filter((t) => t.status === 'concluida' && t.tipo === 'contato').length, 1);
 });
+
+test('mudar o dia da mensagem: adianta o 2º aviso e reconta os seguintes', () => {
+  const { mudarDiaAviso } = require('../src/cronograma/motor');
+  const c = carregarCronograma();
+  const p = criarProcesso({ id: '1', cliente: { id: '1', nome: 'A', contrato: '1' }, bloqueadoEm: '2026-11-15', inicio: '2026-11-16', cronograma: c });
+  const [a1, a2, a3] = p.tarefas.filter((t) => t.tipo === 'contato');
+  const pergunta = p.tarefas.find((t) => t.tipo === 'decisao');
+  // Atrasada: hoje é qui 19/11 e o 1º aviso ainda não saiu. Ela escolhe mandar o 2º amanhã (sex 20/11).
+  mudarDiaAviso(p, a2.id, { novaData: '2026-11-20', por: 'Jéssica', data: '2026-11-19' }, c);
+  assert.deepStrictEqual([a2.data, a3.data, pergunta.data], ['2026-11-20', '2026-11-24', '2026-11-25']);
+  // Fazer o 1º atrasado não desfaz o dia que ela escolheu.
+  concluirTarefa(p, a1.id, { por: 'Jéssica', data: '2026-11-19' }, c);
+  assert.deepStrictEqual([a2.data, a3.data, pergunta.data], ['2026-11-20', '2026-11-24', '2026-11-25']);
+  // Se o 2º também atrasar, o 3º volta a contar do dia real.
+  concluirTarefa(p, a2.id, { por: 'Jéssica', data: '2026-11-23' }, c);
+  assert.deepStrictEqual([a3.data, pergunta.data], ['2026-11-25', '2026-11-26']);
+  assert.match(p.historico.find((h) => h.evento === 'dia-alterado').detalhes, /de 18\/11\/2026 para 20\/11\/2026/);
+});
+
+test('mudar o dia da mensagem: dias recusados', () => {
+  const { mudarDiaAviso } = require('../src/cronograma/motor');
+  const c = carregarCronograma();
+  const p = criarProcesso({ id: '1', cliente: { id: '1', nome: 'A', contrato: '1' }, bloqueadoEm: '2026-11-15', inicio: '2026-11-16', cronograma: c });
+  const [a1, a2, a3] = p.tarefas.filter((t) => t.tipo === 'contato');
+  const pergunta = p.tarefas.find((t) => t.tipo === 'decisao');
+  const mudar = (t, novaData) => () => mudarDiaAviso(p, t.id, { novaData, por: 'J', data: '2026-11-16' }, c);
+  assert.throws(mudar(a2, '2026-11-13'), /passado/);
+  assert.throws(mudar(a2, '2026-11-21'), /dia útil/);
+  assert.throws(mudar(a2, '2026-02-31'), /Escolha/);
+  assert.throws(mudar(a3, '2026-11-17'), /anterior/);
+  assert.throws(mudar(pergunta, '2026-11-17'), /mensagens/);
+  a1.retorno = { enviadoEm: '2026-11-16T12:00:00Z' };
+  assert.throws(mudar(a1, '2026-11-17'), /já foi enviada/);
+});

@@ -122,6 +122,9 @@ create index if not exists anexos_processo on anexos (processo_id);
 -- Aviso enviado e esperando o retorno do cliente: { enviadoEm, enviadoPor, proximaChecagem, checagens: [{ em, por, resultado, texto }] }.
 alter table tarefas add column if not exists retorno jsonb;
 
+-- Dia do aviso escolhido à mão (fora do intervalo normal): o recálculo automático respeita.
+alter table tarefas add column if not exists dia_escolhido boolean not null default false;
+
 -- Fila de comentários para as ocorrências do SGP (09/12/2026): todo comentário fica guardado antes de sair.
 -- enviado_em vazio = ainda não chegou ao SGP (o sistema tenta de novo sozinho).
 create table if not exists comentarios_sgp (

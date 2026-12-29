@@ -6,7 +6,7 @@ const servico = require('../processos/servico');
 const { ErroConflito } = require('../processos/repositorio');
 const { hojeISO } = require('../utils/datas');
 const visao = require('./visao');
-const { posicionar, registrarPromessa, obterEtapa } = require('../cronograma/motor');
+const { posicionar, registrarPromessa, mudarDiaAviso, obterEtapa } = require('../cronograma/motor');
 const { registrar } = require('../auditoria/historico');
 const { bloqueada, pedirAutorizacao, aplicarResposta, pedirDeNovo, marcarVisto } = require('../processos/autorizacao');
 const { htmlComentario, textoComentario } = require('../processos/comentarios');
@@ -450,6 +450,27 @@ function criarApp(opcoes) {
         } catch (erro) {
           if (erro instanceof ErroConflito) throw new ErroHttp(409, erro.message);
           throw new ErroHttp(400, erro.message);
+        }
+        return responderJson(res, 200, await detalhe(processo, hoje));
+      }
+      // Muda o dia de um aviso (adiantar ou adiar). simular: true só mostra como ficariam as datas, sem gravar.
+      if (req.method === 'POST' && (m = url.pathname.match(/^\/api\/tarefas\/(\d+\.\d+)\/dia$/))) {
+        const corpo = await lerCorpo(req);
+        const processo = await repositorio.obterPorTarefa(m[1]);
+        if (!processo) throw new ErroHttp(404, `Tarefa ${m[1]} não encontrada.`);
+        if (bloqueada(processo)) throw new ErroHttp(400, 'Este cliente está esperando a autorização do Lucas.');
+        const por = usuario ? usuario.nome : (typeof corpo.por === 'string' ? corpo.por.trim().slice(0, 80) : '');
+        const alvo = corpo.simular === true ? structuredClone(processo) : processo;
+        try {
+          mudarDiaAviso(alvo, m[1], { novaData: corpo.novaData, por, data: hoje }, cronograma);
+          if (corpo.simular !== true) await repositorio.salvarProcesso(alvo);
+        } catch (erro) {
+          if (erro instanceof ErroConflito) throw new ErroHttp(409, erro.message);
+          throw new ErroHttp(400, erro.message);
+        }
+        if (corpo.simular === true) {
+          const { etapa } = alvo.tarefas.find((t) => t.id === m[1]);
+          return responderJson(res, 200, { tarefas: alvo.tarefas.filter((t) => t.etapa === etapa && t.status === 'pendente' && t.tipo !== 'acao').map(({ id, tipo, descricao, data }) => ({ id, tipo, descricao, data })) });
         }
         return responderJson(res, 200, await detalhe(processo, hoje));
       }

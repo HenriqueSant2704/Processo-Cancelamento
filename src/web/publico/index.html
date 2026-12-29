@@ -392,6 +392,25 @@
     </form>
   </dialog>
 
+  <!-- Mudar o dia de uma mensagem ao cliente -->
+  <dialog class="janela" id="janela-dia">
+    <form method="dialog" id="form-dia">
+      <span class="sobretitulo" id="dia-cliente"></span>
+      <h3>Mudar o dia da mensagem</h3>
+      <p class="texto-suave" id="dia-tarefa"></p>
+      <div class="dia-atalhos" id="dia-atalhos"></div>
+      <label class="campo">
+        <span>Novo dia</span>
+        <input name="novaData" type="date" required>
+      </label>
+      <div class="efeito" id="dia-efeito" role="status"></div>
+      <div class="janela-acoes">
+        <button type="button" class="botao fantasma" id="dia-cancelar">Cancelar</button>
+        <button type="submit" class="botao primario">Mudar o dia</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Nome (modo sem login) -->
   <dialog class="janela" id="janela-usuario">
     <form method="dialog" id="form-usuario">

@@ -160,6 +160,13 @@ test('Postgres: data remarcada de uma tarefa existente fica gravada (aviso atras
   const relido = await repo.obter(id);
   const datas = relido.tarefas.filter((x) => x.status === 'pendente' && x.tipo === 'contato').map((x) => x.data);
   assert.deepStrictEqual(datas, ['2026-11-19', '2026-11-23']);
+  // Dia escolhido à mão também fica gravado.
+  const { mudarDiaAviso } = require('../src/cronograma/motor');
+  const segundo = relido.tarefas.filter((x) => x.tipo === 'contato')[1];
+  mudarDiaAviso(relido, segundo.id, { novaData: '2026-11-18', por: 'Jessica', data: '2026-11-17' }, cronograma);
+  await repo.salvarProcesso(relido);
+  const doisAvisos = (await repo.obter(id)).tarefas.filter((x) => x.status === 'pendente' && x.tipo === 'contato');
+  assert.deepStrictEqual(doisAvisos.map((x) => [x.data, Boolean(x.diaEscolhido)]), [['2026-11-18', true], ['2026-11-20', false]]);
 });
 
 test('Postgres: guarda a autorização do supervisor', async (t) => {

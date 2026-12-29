@@ -171,6 +171,9 @@ regularizou, ajuste de etapa) grava um comentário na ocorrência do contrato no
 `SGP_RESPONSAVEL_OCORRENCIA`. A sincronização liga cada processo à ocorrência aberta do contrato
 ("Financeiro - Negativação" ou "Cancelamento por Inadiplência").
 
+**Mudar o dia de uma mensagem:** no cronograma da ficha, "Mudar o dia" adianta ou adia um aviso que ainda não foi enviado (de hoje em
+diante, em dia útil), mesmo fora do intervalo normal. Os avisos seguintes e a pergunta são recontados a partir do novo dia.
+
 **Promessa de pagamento:** em cada aviso dá para registrar a data prometida; os avisos pausam até lá e, no dia,
 aparece "o cliente pagou?" (não = o próximo aviso entra no mesmo dia).
 

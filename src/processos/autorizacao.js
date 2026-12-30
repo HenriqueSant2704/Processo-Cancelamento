@@ -14,7 +14,13 @@ const { adicionarDiasUteis, proximoDiaUtil, ehDiaUtil, proximoAviso } = require(
 const BLOQUEIA = new Set(['aguardando', 'negado', 'respondido']);
 const NOMES = { aguardando: 'Aguardando autorização', negado: 'Autorização negada', respondido: 'Lucas respondeu', autorizado: 'Autorizado' };
 
-const bloqueada = (processo) => Boolean(processo.autorizacao && BLOQUEIA.has(processo.autorizacao.status));
+// O pedido só vale para a etapa que ele libera: se o cliente foi colocado em outra etapa ("Ajustar etapa"),
+// o pedido antigo não segura mais nada.
+const pedidoVencido = (processo) => {
+  const a = processo.autorizacao;
+  return Boolean(a && BLOQUEIA.has(a.status) && a.etapa && processo.etapaAtual && a.etapa !== processo.etapaAtual);
+};
+const bloqueada = (processo) => Boolean(processo.autorizacao && BLOQUEIA.has(processo.autorizacao.status)) && !pedidoVencido(processo);
 
 const semAcento = (t) => String(t || '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 const textoPuro = (html) => String(html || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
@@ -129,4 +135,4 @@ function marcarVisto(aviso, quem) {
 }
 const vistoPor = (aviso, quem) => Boolean(aviso && quem && Array.isArray(aviso.vistoPor) && aviso.vistoPor.includes(quem));
 
-module.exports = { listaSupervisores, ehDoSupervisor, chaveComentario, marcarVisto, vistoPor, bloqueada, classificarResposta, remarcarEtapa, pedirAutorizacao, aplicarResposta, pedirDeNovo, acharResposta, textoPuro, NOMES };
+module.exports = { listaSupervisores, ehDoSupervisor, chaveComentario, marcarVisto, vistoPor, bloqueada, pedidoVencido, classificarResposta, remarcarEtapa, pedirAutorizacao, aplicarResposta, pedirDeNovo, acharResposta, textoPuro, NOMES };

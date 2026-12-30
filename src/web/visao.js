@@ -2,7 +2,7 @@
 // decisões pendentes, próximos dias e o resumo de cada cliente.
 const { diasEntre, adicionarDiasUteis, proximoDiaUtil } = require('../utils/datas');
 const { obterEtapa, obterFluxo, datasSeguintes } = require('../cronograma/motor');
-const { bloqueada, vistoPor, NOMES: NOMES_AUTORIZACAO } = require('../processos/autorizacao');
+const { bloqueada, pedidoVencido, vistoPor, NOMES: NOMES_AUTORIZACAO } = require('../processos/autorizacao');
 const { adicionarDias } = require('../utils/datas');
 
 const porData = (a, b) => a.data.localeCompare(b.data) || a.id.localeCompare(b.id, undefined, { numeric: true });
@@ -70,7 +70,7 @@ function visaoProcesso(processo, hoje, cronograma) {
   // Esperando o supervisor: nada da próxima etapa aparece para fazer.
   const parado = processo.status === 'ativo' && bloqueada(processo);
   const pendentes = parado ? [] : processo.tarefas.filter((t) => t.status === 'pendente').sort(porData);
-  const aut = processo.autorizacao || null;
+  const aut = pedidoVencido(processo) ? null : processo.autorizacao || null;
   const contatos = processo.tarefas.filter((t) => t.etapa === processo.etapaAtual && t.tipo === 'contato');
 
   return {
@@ -155,7 +155,7 @@ function painel(processos, hoje, cronograma, quem = '', sgpLogin = '') {
     // Abrir no usuário do Miguel não apaga o aviso da Jéssica: cada um marca o seu.
     notificacoes: [
       ...ativos
-        .filter((p) => p.autorizacao && p.autorizacao.visto === false && !vistoPor(p.autorizacao, quem) && String(p.autorizacao.decididoEm || hoje) >= adicionarDias(hoje, -7))
+        .filter((p) => p.autorizacao && !pedidoVencido(p) && p.autorizacao.visto === false && !vistoPor(p.autorizacao, quem) && String(p.autorizacao.decididoEm || hoje) >= adicionarDias(hoje, -7))
         .map((p) => ({ id: p.id, tipo: 'autorizacao', cliente: p.cliente.nome, contrato: p.cliente.contrato, status: p.autorizacao.status, nome: NOMES_AUTORIZACAO[p.autorizacao.status], resposta: p.autorizacao.resposta || null, em: p.autorizacao.decididoEm || null })),
       ...ativos
         .filter((p) => p.supervisor && p.supervisor.ultimo && !vistoPor(p.supervisor, quem) && String(p.supervisor.avisadoEm || '') >= adicionarDias(hoje, -7))

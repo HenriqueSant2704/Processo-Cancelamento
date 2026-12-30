@@ -301,3 +301,24 @@ test('pós-cancelamento: Lucas autoriza negativar e depois autoriza encerrar; o 
   r = await concluir('acao');
   assert.strictEqual(r.json.resultado, 'negativado');
 });
+
+test('ajustar a etapa de quem esperava o Lucas: o pedido antigo não esconde a pergunta nem o que fazer', async (t) => {
+  const { posicionar } = require('../src/cronograma/motor');
+  const repositorio = new RepositorioJson(null);
+  const p = criarProcesso({ id: '1', fluxo: 'pos-cancelamento', cliente: { id: 'pos-50', nome: 'Cliente', contrato: '50' }, bloqueadoEm: '2026-11-03', ocorrencia: { numero: '999' }, inicio: '2026-11-04', cronograma });
+  const avisos = { etapaId: 'notificacao-pos-cancelamento', contatosFeitos: 3, dataReferencia: '2026-11-20', por: 'Jessica', data: '2026-11-23' };
+  posicionar(p, avisos, cronograma);
+  // Como ficou gravado antes da correção: pedido de encerramento parado, com o cliente já de volta na pergunta.
+  p.autorizacao = { status: 'aguardando', etapa: 'encerramento-pos-cancelamento', etapaAnterior: 'notificacao-pos-cancelamento', pedidoEm: '2026-11-22', visto: true };
+  await repositorio.salvarProcesso(p);
+  const chamar = subir(t, { repositorio, exigirAutorizacao: true });
+  let d = (await chamar('/api/processos/1?data=2026-11-23')).json;
+  assert.strictEqual(d.parado, false);
+  assert.strictEqual(d.autorizacao, null);
+  assert.deepStrictEqual(d.paraHoje.map((x) => x.tipo), ['decisao']);
+  assert.match(d.modelos[d.paraHoje[0].id].nao, /Posso negativar esse cliente\?/);
+  // Daqui para a frente, o próprio ajuste já descarta o pedido.
+  d = (await chamar('/api/processos/1/ajustar?data=2026-11-23', { por: 'Jessica', etapa: 'notificacao-pos-cancelamento', contatosFeitos: 3, dataReferencia: '2026-11-20' })).json;
+  assert.strictEqual(d.parado, false);
+  assert.strictEqual((await repositorio.obter('1')).autorizacao, null);
+});

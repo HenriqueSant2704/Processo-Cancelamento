@@ -371,6 +371,7 @@ function criarApp(opcoes) {
             data: hoje,
           };
           posicionar(processo, dadosAjuste, cronograma);
+          processo.autorizacao = null; // o pedido ao Lucas era da etapa anterior ao ajuste
           await repositorio.salvarProcesso(processo);
           comentar(processo, { tipo: 'ajuste', etapa: obterEtapa(cronograma, dadosAjuste.etapaId).nome, por: dadosAjuste.por, data: hoje, observacao: dadosAjuste.observacao });
         } catch (erro) {

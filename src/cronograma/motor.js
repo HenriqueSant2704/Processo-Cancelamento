@@ -62,7 +62,7 @@ function gerarContatos(processo, etapa, primeiroDia, deIndice, feriados) {
   let dia = primeiroDia;
   let ultimoContato = dia;
   for (let i = deIndice; i <= etapa.tentativas; i++) {
-    novaTarefa(processo, { etapa: etapa.id, tipo: 'contato', descricao: `${etapa.mensagem} (${i}ª de ${etapa.tentativas})`, data: dia });
+    novaTarefa(processo, { etapa: etapa.id, tipo: 'contato', descricao: etapa.tentativas > 1 ? `${etapa.mensagem} (${i}ª de ${etapa.tentativas})` : etapa.mensagem, data: dia });
     ultimoContato = dia;
     dia = proximoAviso(dia, etapa.intervaloDiasUteis, feriados);
   }
@@ -89,7 +89,9 @@ function registrarPromessa(processo, { dataPromessa, por, data, observacao }, cr
 
   // Pausa só os avisos e a pergunta; ações (ex.: abrir ocorrência) continuam pendentes.
   const daEtapa = processo.tarefas.filter((t) => t.etapa === etapa.id && t.status === 'pendente' && t.tipo !== 'acao');
-  const contatosFeitos = processo.tarefas.filter((t) => t.etapa === etapa.id && t.tipo === 'contato' && t.status === 'concluida').length;
+  const contatosFeitos = processo.tarefas.filter((t) => t.etapa === etapa.id && t.tipo === 'contato' && t.status === 'concluida').length
+    // Etapa de aviso único (ex.: "o cliente foi negativado"): se ele já foi enviado, não é mandado outra vez depois da promessa.
+    + (etapa.tentativas === 1 && daEtapa.some((t) => t.tipo === 'contato' && t.retorno && t.retorno.enviadoEm) ? 1 : 0);
   for (const t of daEtapa) Object.assign(t, { status: 'cancelada', canceladaEm: data });
 
   const [a, m, d] = dataPromessa.split('-');
@@ -250,14 +252,17 @@ function concluirTarefa(processo, tarefaId, { por, data, observacao, resposta },
   }
 
   if (tarefa.tipo === 'decisao') {
+    const promessaNaoCumprida = Boolean(tarefa.promessa) && resposta === 'nao';
     for (const t of processo.tarefas) {
+      // A etapa continua: as ações que ainda faltam nela (ex.: negativar) não somem.
+      if (promessaNaoCumprida && t.tipo === 'acao') continue;
       if (t.etapa === etapa.id && t.status === 'pendente') {
         t.status = 'cancelada';
         t.canceladaEm = data;
       }
     }
     // Promessa não cumprida: retoma os avisos a partir de hoje (e não pula para a próxima etapa).
-    if (tarefa.promessa && resposta === 'nao') {
+    if (promessaNaoCumprida) {
       gerarContatos(processo, etapa, proximoDiaUtil(data, cronograma.feriados || []), tarefa.promessa, cronograma.feriados || []);
       return tarefa;
     }

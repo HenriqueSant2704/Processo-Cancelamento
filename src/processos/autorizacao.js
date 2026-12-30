@@ -108,7 +108,7 @@ function acharResposta(comentarios, { supervisor, usuarioSistema, pedidoEm, igno
   // Pedido = o último comentário do sistema (a partir do dia do pedido) que pergunta se pode continuar;
   // sem achar a pergunta (o texto é editável), o primeiro comentário do sistema a partir desse dia.
   let inicio = -1;
-  lista.forEach((c, i) => { if (doSistema(c) && diaDe(c) >= pedidoEm && /continuidade|posso (seguir|continuar|prosseguir)|autoriza/i.test(textoPuro(c.comentario))) inicio = i; });
+  lista.forEach((c, i) => { if (doSistema(c) && diaDe(c) >= pedidoEm && /continuidade|(posso|podemos) (seguir|continuar|prosseguir|negativar|encerrar)|autoriza/i.test(textoPuro(c.comentario))) inicio = i; });
   if (inicio < 0) inicio = lista.findIndex((c) => doSistema(c) && diaDe(c) >= pedidoEm);
   if (inicio < 0) lista.forEach((c, i) => { if (doSistema(c) && /posso dar continuidade/i.test(c.comentario || '')) inicio = i; });
   const vistos = ignorar instanceof Set ? ignorar : new Set(ignorar || []);

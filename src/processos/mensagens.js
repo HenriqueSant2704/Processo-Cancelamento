@@ -51,7 +51,7 @@ function modelosDoProcesso(processo, { cronograma, hoje, modelos = carregarModel
   resultado.promessa = preencher(modelos.promessa || '', { ...base, etapa: atual ? atual.nome : '' });
   const aut = processo.autorizacao;
   if (aut) {
-    resultado.autorizacao = preencher(modelos.autorizacao || '', { ...base, etapa: (etapaDe(aut.etapaAnterior) || {}).nome || '', proximaEtapa: (etapaDe(aut.etapa) || {}).nome || '' });
+    resultado.autorizacao = preencher(modelos[`autorizacao:${aut.etapa}`] ?? modelos.autorizacao ?? '', { ...base, etapa: (etapaDe(aut.etapaAnterior) || {}).nome || '', proximaEtapa: (etapaDe(aut.etapa) || {}).nome || '' });
   }
   return resultado;
 }

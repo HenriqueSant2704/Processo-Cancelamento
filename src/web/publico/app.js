@@ -1435,7 +1435,7 @@
       return;
     }
     $('#decisao-rotulo').textContent = r === 'sim' ? 'Como regularizou? (forma de pagamento, data...)' : 'O que foi feito e por que não regularizou?';
-    $('#decisao-efeito').textContent = r === 'sim' ? 'O processo segue para a liberação do serviço e o encerramento.' : r === 'nao' ? 'O processo avança para a próxima etapa e as novas datas são geradas.' : '';
+    $('#decisao-efeito').textContent = r === 'sim' ? (decisaoAtual.d.etapa && decisaoAtual.d.etapa.fase === 'Pós-cancelamento' ? 'O processo segue para o encerramento da ocorrência.' : 'O processo segue para a liberação do serviço e o encerramento.') : r === 'nao' ? 'O processo avança para a próxima etapa e as novas datas são geradas.' : '';
   }
   async function enviarDecisao(e) {
     e.preventDefault();

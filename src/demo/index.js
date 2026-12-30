@@ -34,11 +34,11 @@ function simularAteOntem(processo, hoje, cronograma) {
 }
 
 // Procura uma data de início (até 90 dias atrás) que deixe o cliente na situação desejada hoje.
-function montarCenario({ id, cliente, criterio, simular = true }, hoje, cronograma) {
+function montarCenario({ id, cliente, criterio, simular = true, fluxo = 'principal' }, hoje, cronograma) {
   for (let atras = 0; atras <= 90; atras++) {
     const inicio = adicionarDias(hoje, -atras);
     if (!ehDiaUtil(inicio, cronograma.feriados)) continue;
-    const processo = criarProcesso({ id, cliente, bloqueadoEm: adicionarDias(inicio, -1), inicio, cronograma });
+    const processo = criarProcesso({ id, cliente, bloqueadoEm: adicionarDias(inicio, -1), inicio, cronograma, fluxo, ocorrencia: fluxo === 'principal' ? null : { numero: `9${id}` } });
     if (simular) simularAteOntem(processo, hoje, cronograma);
     if (criterio(processo, hoje)) return processo;
   }
@@ -69,6 +69,10 @@ const CENARIOS = [
     concluirTarefa(p, t.id, { por: 'Jessica', data: hoje, resposta: 'nao', observacao: 'Não regularizou depois dos 2 avisos.' }, config.carregarCronograma());
     return true;
   } },
+  // Pós-cancelamento: a pergunta depois dos 3 avisos, o dia de negativar e a pergunta final.
+  { nome: 'Sandra Moreira', fluxo: 'pos-cancelamento', criterio: temHoje('notificacao-pos-cancelamento', 'decisao') },
+  { nome: 'Vanessa Prado', fluxo: 'pos-cancelamento', criterio: temHoje('negativacao-pos-cancelamento', 'acao') },
+  { nome: 'Wagner Teixeira', fluxo: 'pos-cancelamento', criterio: temHoje('negativacao-pos-cancelamento', 'decisao') },
 ];
 
 function semear(arquivo, hoje) {

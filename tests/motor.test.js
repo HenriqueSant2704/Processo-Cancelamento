@@ -83,7 +83,12 @@ test('fluxo completo até o cancelamento', () => {
   assert.strictEqual(p.etapaAtual, 'notificacao-pos-cancelamento');
   concluirTodas(p, 'contato', '2027-01-15');
   decidir(p, 'nao', '2027-01-18');
-  concluirTodas(p, 'acao', '2027-01-18'); // encerra a ocorrência
+  assert.strictEqual(p.etapaAtual, 'negativacao-pos-cancelamento');
+  concluirTodas(p, 'acao', '2027-01-18'); // negativa
+  concluirTodas(p, 'contato', '2027-01-18'); // avisa o cliente no mesmo dia
+  decidir(p, 'nao', '2027-02-02');
+  assert.strictEqual(p.etapaAtual, 'encerramento-pos-cancelamento');
+  concluirTodas(p, 'acao', '2027-02-02'); // encerra a ocorrência
   assert.strictEqual(p.status, 'finalizado');
   assert.strictEqual(p.resultado, 'negativado');
 });

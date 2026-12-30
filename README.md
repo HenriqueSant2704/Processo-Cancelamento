@@ -32,7 +32,10 @@ Bloqueado há 1 dia
                                                     abrir ocorrência de negativação pós-cancelamento (marca a Jéssica)
                                                     → 3 avisos dia sim/dia não → Regularizou?
                                                       ├─ sim → retirar negativação, encerrar  (FIM: regularizado)
-                                                      └─ não → encerrar a ocorrência  (FIM: negativado)
+                                                      └─ não → Lucas autoriza → negativar + avisar o cliente no mesmo dia
+                                                               └─ 10 dias úteis → Regularizou? (dá para responder antes)
+                                                                    ├─ sim → retirar negativação, encerrar  (FIM: regularizado)
+                                                                    └─ não → Lucas autoriza → encerrar a ocorrência  (FIM: negativado)
 ```
 
 Em cada pergunta "Regularizou?", o funcionário responde **sim** ou **não** e explica
@@ -157,8 +160,8 @@ npm run cli -- sgp-diagnostico
 
 **Negativação pós-cancelamento:** além dos suspensos, o sistema lê as ocorrências **abertas** do tipo
 "Financeiro - Negativação pós Cancelamento" (rota URA `Ocorrência – Listar`) e abre um processo do fluxo
-`pos-cancelamento` para cada contrato: 3 notificações dia sim, dia não, "regularizou?" e o encerramento
-da ocorrência. O tipo é encontrado pelo nome (rota `GET /api/os/ocorrencia/tipo/list/`).
+`pos-cancelamento` para cada contrato: 3 notificações dia sim, dia não, "regularizou?", a negativação com o aviso
+ao cliente, "regularizou?" de novo e o encerramento da ocorrência. O tipo é encontrado pelo nome (rota `GET /api/os/ocorrencia/tipo/list/`).
 
 **Criar ocorrência pelo sistema:** as tarefas "Abrir ocorrência de negativação/cancelamento no SGP" ganham o
 botão **Criar no SGP** (rota URA `Chamado – Criar`), que abre a ocorrência do tipo certo, guarda o número e conclui

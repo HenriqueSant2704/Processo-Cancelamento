@@ -269,3 +269,35 @@ test('"Verificar agora" chama a leitura e, sem ela ligada, explica', async (t) =
   const sem = subir(t, { repositorio: new RepositorioJson(null) });
   assert.strictEqual((await sem('/api/lucas/ler', {})).status, 400);
 });
+
+test('pós-cancelamento: Lucas autoriza negativar e depois autoriza encerrar; o aviso da negativação confere o Pendente', async (t) => {
+  const { posicionar } = require('../src/cronograma/motor');
+  const repositorio = new RepositorioJson(null);
+  const p = criarProcesso({ id: '1', fluxo: 'pos-cancelamento', cliente: { id: 'pos-50', nome: 'Cliente', contrato: '50' }, bloqueadoEm: '2026-11-03', ocorrencia: { numero: '999' }, inicio: '2026-11-04', cronograma });
+  posicionar(p, { etapaId: 'notificacao-pos-cancelamento', contatosFeitos: 3, dataReferencia: '2026-11-20', por: 'Jessica', data: '2026-11-23' }, cronograma);
+  await repositorio.salvarProcesso(p);
+  let status = 0;
+  const chamar = subir(t, { repositorio, exigirAutorizacao: true, statusOcorrenciaSgp: async () => status });
+  const pendente = async (tipo) => (await repositorio.obter('1')).tarefas.find((x) => x.tipo === tipo && x.status === 'pendente').id;
+  const concluir = async (tipo, corpo = {}) => chamar(`/api/tarefas/${await pendente(tipo)}/concluir?data=2026-11-23`, { por: 'Jessica', ...corpo });
+  const autorizar = () => chamar('/api/processos/1/autorizacao?data=2026-11-23', { por: 'Jessica', acao: 'autorizar' });
+
+  let r = await concluir('decisao', { resposta: 'nao', observacao: 'Sem retorno' });
+  assert.strictEqual(r.json.autorizacao.etapa, 'negativacao-pos-cancelamento');
+  assert.match(r.json.modelos.autorizacao, /Posso negativar esse cliente\?/);
+  assert.strictEqual(r.json.paraHoje.length, 0); // nada para fazer antes do Lucas
+  await autorizar();
+  r = await concluir('acao');
+  assert.strictEqual(r.status, 400); // negativar exige o arquivo
+  assert.match(r.json.erro, /Anexe o arquivo/);
+  r = await concluir('acao', { prints: [{ nome: 'n.png', tipo: 'image/png', base64: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]).toString('base64') }] });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+  assert.strictEqual((await concluir('contato')).status, 409); // ainda não está Pendente
+  status = 3;
+  assert.strictEqual((await concluir('contato')).status, 200);
+  r = await concluir('decisao', { resposta: 'nao', observacao: 'Sem retorno' });
+  assert.strictEqual(r.json.autorizacao.etapa, 'encerramento-pos-cancelamento');
+  await autorizar();
+  r = await concluir('acao');
+  assert.strictEqual(r.json.resultado, 'negativado');
+});

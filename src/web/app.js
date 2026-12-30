@@ -226,7 +226,7 @@ function criarApp(opcoes) {
     if (!tarefa || tarefa.tipo === 'decisao' || tarefa.status !== 'pendente') return;
     const etapa = cronograma.etapas.find((e) => e.id === tarefa.etapa);
     if (!etapa || !etapa.exigePendente) return;
-    if (processo.tarefas.some((t) => t.etapa === tarefa.etapa && t.status === 'pendente' && t.id !== tarefa.id)) return;
+    if (processo.tarefas.some((t) => t.etapa === tarefa.etapa && t.tipo !== 'decisao' && t.status === 'pendente' && t.id !== tarefa.id)) return;
     if (!processo.ocorrencia || !processo.ocorrencia.numero) return; // sem ocorrência ligada não há o que conferir
     let status;
     try {

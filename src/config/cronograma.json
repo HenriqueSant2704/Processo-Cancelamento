@@ -8,7 +8,7 @@
     "ocorrenciaSgp: a ação indicada ganha o botão \"Criar no SGP\", que abre uma ocorrência do tipo informado (nome igual ao do SGP).",
     "avisarSgp: quando a ação fica pendente, o sistema comenta UMA vez na ocorrência do contrato marcando a pessoa (\"para\": os = SGP_RESPONSAVEL_OS).",
     "anexoObrigatorio: ações que só podem ser marcadas como feitas com um arquivo anexado (print ou PDF), que vai para a ocorrência no SGP.",
-    "exigePendente: a etapa só termina (última ação feita) se a ocorrência estiver Pendente no SGP. A Jéssica coloca Pendente depois de negativar/cancelar e avisar o Lucas.",
+    "exigePendente: a etapa só termina (última ação ou aviso feito) se a ocorrência estiver Pendente no SGP. A Jéssica coloca Pendente depois de negativar/cancelar e avisar o Lucas.",
     "responsavel: etapa que é de outra pessoa (ex.: Miguel na retirada de equipamentos). Quando ela começa, o sistema avisa essa pessoa no sino do Têmis e marca o usuário do SGP (\"sgp\") no comentário de início da etapa na ocorrência.",
     "rotulos: textos da etapa na tela no lugar de \"regularizou\" (decisao, sim, nao, tentativa); semPromessa esconde a promessa de pagamento.",
     "avisosAoCliente: ações de uma etapa de ação que são um aviso ao cliente. Funcionam como as notificações: \"Enviei\" -> aguardando retorno -> \"Finalizar aviso\" com as tentativas de contato e o print."
@@ -227,8 +227,30 @@
         "pergunta": "O cliente regularizou a dívida?",
         "diasUteisAposUltimoContato": 1,
         "sim": "regularizado-pos-cancelamento",
-        "nao": "encerramento-pos-cancelamento"
+        "nao": "negativacao-pos-cancelamento"
       }
+    },
+    {
+      "id": "negativacao-pos-cancelamento",
+      "nome": "Negativar e avisar (pós-cancelamento)",
+      "fase": "Pós-cancelamento",
+      "tipo": "contatos",
+      "acoes": [
+        "Negativar o cliente (pós-cancelamento)"
+      ],
+      "mensagem": "Enviar notificação informando que o cliente foi negativado",
+      "tentativas": 1,
+      "intervaloDiasUteis": 2,
+      "decisao": {
+        "pergunta": "Depois da negativação pós-cancelamento: o cliente regularizou a dívida?",
+        "diasUteisAposUltimoContato": 11,
+        "sim": "regularizado-pos-cancelamento",
+        "nao": "encerramento-pos-cancelamento"
+      },
+      "anexoObrigatorio": [
+        "Negativar o cliente (pós-cancelamento)"
+      ],
+      "exigePendente": true
     },
     {
       "id": "encerramento-pos-cancelamento",

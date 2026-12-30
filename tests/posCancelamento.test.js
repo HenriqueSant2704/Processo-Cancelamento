@@ -1,5 +1,5 @@
 // Negativação pós-cancelamento: 3 avisos -> Lucas autoriza negativar -> negativa e avisa no mesmo dia
-// -> 10 dias úteis -> regularizou? -> Lucas autoriza encerrar.
+// -> no dia útil seguinte: regularizou? -> Lucas autoriza encerrar.
 const test = require('node:test');
 const assert = require('node:assert');
 const { carregarCronograma } = require('../src/config');
@@ -24,18 +24,18 @@ function ateNegativar() {
   return p;
 }
 
-test('não regularizou: negativa e avisa no mesmo dia, pergunta no 11º dia útil e encerra', () => {
+test('não regularizou: negativa e avisa no mesmo dia, pergunta no dia útil seguinte e encerra', () => {
   const p = ateNegativar();
   assert.deepStrictEqual(pend(p, 'acao').map((t) => t.data), ['2026-11-23']);
   assert.deepStrictEqual(pend(p, 'contato').map((t) => [t.data, t.descricao]), [['2026-11-23', 'Enviar notificação informando que o cliente foi negativado']]);
-  assert.strictEqual(pend(p, 'decisao')[0].data, '2026-12-08');
+  assert.strictEqual(pend(p, 'decisao')[0].data, '2026-11-24');
   fazer(p, 'acao', '2026-11-23');
   fazer(p, 'contato', '2026-11-24'); // atrasou um dia: a espera conta do dia real
-  assert.strictEqual(pend(p, 'decisao')[0].data, '2026-12-09');
-  assert.match(mensagem(p, 'nao', '2026-12-09'), /encerrar a ocorrência\?/);
-  decidir(p, 'nao', '2026-12-09');
+  assert.strictEqual(pend(p, 'decisao')[0].data, '2026-11-25');
+  assert.match(mensagem(p, 'nao', '2026-11-25'), /encerrar a ocorrência\?/);
+  decidir(p, 'nao', '2026-11-25');
   assert.strictEqual(p.etapaAtual, 'encerramento-pos-cancelamento');
-  fazer(p, 'acao', '2026-12-09');
+  fazer(p, 'acao', '2026-11-25');
   assert.strictEqual(p.resultado, 'negativado');
 });
 

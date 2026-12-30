@@ -243,7 +243,7 @@
       "intervaloDiasUteis": 2,
       "decisao": {
         "pergunta": "Depois da negativação pós-cancelamento: o cliente regularizou a dívida?",
-        "diasUteisAposUltimoContato": 11,
+        "diasUteisAposUltimoContato": 1,
         "sim": "regularizado-pos-cancelamento",
         "nao": "encerramento-pos-cancelamento"
       },

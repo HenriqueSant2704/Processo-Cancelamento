@@ -33,7 +33,7 @@ Bloqueado há 1 dia
                                                     → 3 avisos dia sim/dia não → Regularizou?
                                                       ├─ sim → retirar negativação, encerrar  (FIM: regularizado)
                                                       └─ não → Lucas autoriza → negativar + avisar o cliente no mesmo dia
-                                                               └─ 10 dias úteis → Regularizou? (dá para responder antes)
+                                                               └─ no dia útil seguinte: Regularizou? (dá para responder antes)
                                                                     ├─ sim → retirar negativação, encerrar  (FIM: regularizado)
                                                                     └─ não → Lucas autoriza → encerrar a ocorrência  (FIM: negativado)
 ```
